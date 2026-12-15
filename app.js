@@ -244,8 +244,24 @@
     return new Date(nowMs + WIB_OFFSET_MS).toISOString().slice(0, 10);
   }
 
+  function getTodayWibParts(nowMs = Date.now()) {
+    const d = new Date(nowMs + WIB_OFFSET_MS);
+    const dateKey = d.toISOString().slice(0, 10);
+    const hh = pad2(d.getUTCHours());
+    const mm = pad2(d.getUTCMinutes());
+    const ss = pad2(d.getUTCSeconds());
+    return {
+      dateKey,
+      dateFullId: formatDateFullId(dateKey),
+      dateSlash: formatDateSlash(dateKey),
+      timeDot: `${hh}.${mm}`,
+      timeColon: `${hh}:${mm}:${ss}`
+    };
+  }
+
   function getOutputExcelFilename(nowMs = Date.now()) {
-    return `Backlog Marketplace ${formatDateFullId(getTodayWibDateKey(nowMs))}.xlsx`;
+    const wib = getTodayWibParts(nowMs);
+    return `Backlog Marketplace ${wib.dateFullId} ${wib.timeDot} WIB.xlsx`;
   }
 
   function checkpointEpochMs(dateKey, hour) {
@@ -1339,7 +1355,7 @@
 
     writeSectionLabel(
       2, 14,
-      `Brand: ${data.activeBrandLabel}  |  Update Data File: ${data.latestExportLabel} WIB  |  Batas Data Checkpoint: ${data.tiktokCutoffLabel ? data.tiktokCutoffLabel + ' WIB' : 'Belum diketahui'}`,
+      `Brand: ${data.activeBrandLabel}  |  Update Data File: ${data.latestExportLabel} WIB  |  Batas Data Checkpoint: ${data.tiktokCutoffLabel ? data.tiktokCutoffLabel + ' WIB' : 'Belum diketahui'}  |  Waktu Unduh: ${data.downloadTimeLabel || '-'}`,
       'FFF4F6F2',
       { bold: false, italic: false }
     );
@@ -1651,7 +1667,7 @@
     writeInfoBanner(1, `REKAP BACKLOG MARKETPLACE — ${data.activeBrandLabel}`, 'FFD9EAD3', { size: 11, bold: true });
     writeInfoBanner(
       2,
-      `Tanggal Hari Ini (WIB): ${data.todayWibFullId}  |  Periode Rekap (H-2 s/d H): ${data.periodLabel}  |  Waktu Data Ekspor: ${data.latestExportLabel} WIB`,
+      `Tanggal Hari Ini (WIB): ${data.todayWibFullId}  |  Periode Rekap (H-2 s/d H): ${data.periodLabel}  |  Waktu Data Ekspor: ${data.latestExportLabel} WIB  |  Waktu Unduh: ${data.downloadTimeLabel || '-'}`,
       'FFF4F6F2'
     );
     writeInfoBanner(
@@ -1870,28 +1886,37 @@
     const data = computeBacklogData();
     if (!data) return;
 
+    const downloadNowMs = Date.now();
+    const downloadWib = getTodayWibParts(downloadNowMs);
+    const exportData = {
+      ...data,
+      downloadTimeLabel: `${downloadWib.dateSlash} ${downloadWib.timeColon} WIB`
+    };
+    const filename = getOutputExcelFilename(downloadNowMs);
+    const btnDownloadLabel = document.getElementById('downloadFileNamePreview');
+    if (btnDownloadLabel) btnDownloadLabel.textContent = filename;
+
     const mode = modeOverride || state.exportFormat;
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Backlog Marketplace';
-    wb.created = new Date();
+    wb.created = new Date(downloadNowMs);
 
     if (mode === '2sheet') {
       // Sheet 1: Nomer pesanan, Sheet 2: BACK LOG TIKTOK
-      buildSheetNomerPesanan(wb, data);
-      buildSheetBacklogTiktok(wb, data);
+      buildSheetNomerPesanan(wb, exportData);
+      buildSheetBacklogTiktok(wb, exportData);
     } else if (mode === 'enesis_orig') {
       // Format asli Backlog Enesis: Sheet 1 Backlog, Sheet 2 Nomer pesanan
-      buildSheetRekapBacklog(wb, data);
-      buildSheetNomerPesanan(wb, data);
+      buildSheetRekapBacklog(wb, exportData);
+      buildSheetNomerPesanan(wb, exportData);
     } else {
       // Default lengkap: Sheet 1 Nomer pesanan, Sheet 2 BACK LOG TIKTOK, Sheet 3 Backlog
-      buildSheetNomerPesanan(wb, data);
-      buildSheetBacklogTiktok(wb, data);
-      buildSheetRekapBacklog(wb, data);
+      buildSheetNomerPesanan(wb, exportData);
+      buildSheetBacklogTiktok(wb, exportData);
+      buildSheetRekapBacklog(wb, exportData);
     }
 
     const buffer = await wb.xlsx.writeBuffer();
-    const filename = getOutputExcelFilename();
     const blob = new Blob([buffer], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     });
@@ -3005,7 +3030,7 @@
     });
 
     document.addEventListener('visibilitychange', refreshTiktokDate);
-    setInterval(refreshTiktokDate, 30_000);
+    setInterval(refreshTiktokDate, 10_000);
   }
 
   document.addEventListener('DOMContentLoaded', initApp);
