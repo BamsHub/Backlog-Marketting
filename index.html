@@ -23,7 +23,7 @@
         <h1>Backlog Marketting</h1>
       </div>
 
-      <nav class="pages-nav" aria-label="Menu halaman template marketplace">
+      <nav class="pages-nav" aria-label="Menu halaman dashboard">
         <button type="button" class="page-nav-btn active" data-page="tiktok" aria-current="page">
           <svg class="ui-icon page-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M9 12a4 4 0 1 0 4 4V4.5c1.1 2.1 2.9 3.4 5 3.6" />
@@ -39,6 +39,15 @@
           <span>Shopee</span>
           <span class="page-nav-count" id="navCountShopee" hidden>0</span>
         </button>
+        <button type="button" class="page-nav-btn" data-page="auto-po" aria-current="false">
+          <svg class="ui-icon page-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 3.5H7.5A2 2 0 0 0 5.5 5.5v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8L14 3.5Z" />
+            <path d="M14 3.5V8h4.5" />
+            <path d="M9 13h6M9 16.5h4" />
+          </svg>
+          <span>Auto PO</span>
+          <span class="page-nav-count" id="navCountAutoPo" hidden>0</span>
+        </button>
       </nav>
 
       <span class="privacy-note">
@@ -52,6 +61,7 @@
   </header>
 
   <main class="container">
+    <div id="backlogView">
     <!-- UPLOAD ZONE -->
     <section class="upload-card" aria-labelledby="uploadTitle">
       <div class="upload-layout">
@@ -211,12 +221,276 @@
       <!-- TAB CONTENT -->
       <div id="tabContentContainer" class="tab-panel"></div>
     </section>
+    </div>
+
+    <!-- ==================== PAGE 3: AUTO PO (PDF KE EXCEL) ==================== -->
+    <div id="autoPoView" hidden>
+      <section class="upload-card po-hero-card" aria-labelledby="poHeroTitle">
+        <div class="po-top-grid">
+          <div class="po-upload-col">
+            <p class="upload-channel">Auto PO System · PDF ke Excel</p>
+            <h2 id="poHeroTitle" class="po-hero-title">Baca PDF PO dan buat Excel otomatis</h2>
+            <p class="po-hero-desc">Unggah 1 atau banyak file PDF Purchase Order untuk langsung membentuk file Excel siap pakai. Mendukung Segari, AlloFresh, Darkstore, Sayurbox, GoTo, dan Astro.</p>
+
+            <div id="poDropZone" class="drop-zone po-drop-zone">
+              <input type="file" id="poPdfFile" accept="application/pdf,.pdf" hidden />
+              <input type="file" id="poPdfMultiFile" accept="application/pdf,.pdf" multiple hidden />
+              <input type="file" id="poMasterFile" accept=".xlsx,.xls" hidden />
+              <span class="drop-icon" aria-hidden="true">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 15V4.5" />
+                  <path d="M8 8.5L12 4.5L16 8.5" />
+                  <path d="M4 14.5V18a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3.5" />
+                </svg>
+              </span>
+              <p class="drop-title">Tarik file PDF PO (atau Master Excel) ke sini</p>
+              <p class="drop-subtitle">PDF langsung dibaca di browser dan bisa langsung diunduh ke Excel tanpa server.</p>
+              <div class="po-drop-actions">
+                <button type="button" id="poBtnPickSingle" class="btn-primary">Pilih 1 PDF PO</button>
+                <button type="button" id="poBtnPickMulti" class="btn-secondary">Pilih Banyak PDF</button>
+                <button type="button" id="poBtnPickMaster" class="btn-secondary">Unggah Master (.xlsx)</button>
+              </div>
+              <div id="poFileStatus" class="po-file-status" role="status" aria-live="polite"></div>
+            </div>
+          </div>
+
+          <aside class="po-setup-card" aria-label="Pengaturan Master dan Perhitungan Auto PO">
+            <div class="po-setup-head">
+              <h3>Master &amp; Perhitungan</h3>
+              <span class="sheet-tag">Opsional</span>
+            </div>
+
+            <div class="po-setting-row">
+              <div>
+                <strong>Master Price &amp; Barang</strong>
+                <small id="poMasterStatus">Opsional · Belum ada Master diunggah (PDF tetap langsung jadi Excel)</small>
+              </div>
+              <div class="po-setting-btns">
+                <button type="button" id="poBtnPickMasterInline" class="btn-mini">Pilih Master</button>
+                <button type="button" id="poBtnClearMaster" class="btn-link-danger" hidden>Hapus</button>
+              </div>
+            </div>
+
+            <div class="po-setting-row">
+              <div>
+                <strong>Diskon / Penyesuaian Harga BI</strong>
+                <small>Default 0% (fokus Master Price). Isi jika ada diskon khusus.</small>
+              </div>
+              <label class="po-percent-wrap">
+                <input id="poPriceAdjRate" type="number" step="0.01" value="0" aria-label="Persentase diskon harga BI" />
+                <span>%</span>
+              </label>
+            </div>
+
+            <div class="po-setting-row">
+              <div>
+                <strong>Pajak PPN Perhitungan</strong>
+                <small id="poTaxHelp">Default 11% mengikuti template Borwita. Harga PDF tetap asli.</small>
+              </div>
+              <label class="po-percent-wrap">
+                <input id="poTaxRate" type="number" min="0" max="100" step="0.01" value="11" aria-label="Persentase pajak PPN" />
+                <span>%</span>
+              </label>
+            </div>
+
+            <div class="po-setting-row">
+              <div>
+                <strong>Satuan Stok Master</strong>
+                <small>Tampil otomatis dalam PCS dan Karton.</small>
+              </div>
+              <select id="poStockUnit" class="format-select" aria-label="Satuan asli stok master">
+                <option value="PCS" selected>PCS</option>
+                <option value="Karton">Karton</option>
+              </select>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <div id="poNotice" class="po-notice" role="status" hidden></div>
+
+      <section id="poBatchBar" class="po-batch-bar" hidden aria-label="Daftar batch PDF PO">
+        <div class="po-batch-head">
+          <strong>Daftar PO diproses (<span id="poBatchCount">0</span> file)</strong>
+          <button type="button" id="poBtnDownloadAll" class="btn-secondary">
+            <svg class="ui-icon btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 4.5v10.5" />
+              <path d="M8 11l4 4 4-4" />
+              <path d="M4.5 18.5h15" />
+            </svg>
+            <span>Unduh Semua Excel (.zip)</span>
+          </button>
+        </div>
+        <div id="poBatchTabs" class="po-batch-tabs" role="tablist"></div>
+      </section>
+
+      <section id="poEmptyGuide" class="empty-guide">
+        <h2>Cara pakai — Auto PO System</h2>
+        <div class="steps-grid">
+          <div class="step-item">
+            <span class="step-icon" aria-hidden="true">
+              <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 3.5H7.5A2 2 0 0 0 5.5 5.5v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8L14 3.5Z" />
+                <path d="M14 3.5V8h4.5" />
+                <path d="M9 13h6M9 16.5h4" />
+              </svg>
+            </span>
+            <div>
+              <strong>Unggah PDF PO</strong>
+              <p>Pilih 1 atau banyak file PDF teks (Segari, AlloFresh, Darkstore, Sayurbox, GoTo, Astro).</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="step-icon" aria-hidden="true">
+              <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4.5 6.5h15M4.5 12h15M4.5 17.5h10" />
+              </svg>
+            </span>
+            <div>
+              <strong>Periksa hasil &amp; Master (opsional)</strong>
+              <p>Data PDF langsung terbaca. Unggah Master Excel 1x (tersimpan di browser ini) bila ingin auto-hitung Harga BI &amp; GAP.</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="step-icon" aria-hidden="true">
+              <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="4.5" width="16" height="15" rx="2" />
+                <path d="M4 9.5h16M10 9.5v10M4 14.5h16" />
+              </svg>
+            </span>
+            <div>
+              <strong>Unduh Excel siap pakai</strong>
+              <p>Langsung hasilkan workbook Excel A:U dengan rumus aktif (<code>SUM</code>, <code>VLOOKUP</code>, <code>LPTT</code>, <code>GAP</code>) dan waktu unduh WIB.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="poResultsSection" class="workspace" hidden aria-label="Hasil konversi Auto PO">
+        <div class="control-bar">
+          <div class="control-group">
+            <span class="ctrl-label">Hasil pembacaan PDF PO</span>
+            <h3 id="poHeading" class="po-result-heading">Purchase Order</h3>
+            <span id="poMeta" class="sub-note">-</span>
+          </div>
+
+          <div class="export-group">
+            <button type="button" id="poBtnResetAll" class="btn-secondary">Reset PO</button>
+            <button type="button" id="poBtnDownload" class="btn-download" disabled>
+              <span class="dl-icon" aria-hidden="true">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 4.5v10.5" />
+                  <path d="M8 11l4 4 4-4" />
+                  <path d="M4.5 18.5h15" />
+                </svg>
+              </span>
+              <span>
+                <strong id="poBtnDownloadLabel">Unduh Excel PO</strong>
+                <small id="poDownloadFilenamePreview">PO.xlsx</small>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card highlight">
+            <div class="kpi-label">Barang terbaca</div>
+            <div class="kpi-value" id="poStatItems">0</div>
+            <div class="kpi-sub">Baris item pada PDF</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">QTY PO (pack/karton)</div>
+            <div class="kpi-value" id="poStatCartons">0</div>
+            <div class="kpi-sub">Total satuan order PDF</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Total PCS</div>
+            <div class="kpi-value" id="poStatPcs">0</div>
+            <div class="kpi-sub">QTY PO × Inner PDF</div>
+          </div>
+          <div class="kpi-card priority">
+            <div class="kpi-label">Total PO dari PDF</div>
+            <div class="kpi-value-sm po-kpi-money" id="poStatTotal">Rp0</div>
+            <div class="kpi-sub" id="poStatTotalSub">Total PO dari PDF</div>
+          </div>
+        </div>
+
+        <div id="poValidationBanner" class="po-validation-box"></div>
+        <div id="poGapSummary" class="info-explain-box po-gap-banner"></div>
+
+        <nav class="tabs-bar" aria-label="Tampilan data Auto PO">
+          <button type="button" class="tab-btn po-view-tab active" data-po-tab="bi" aria-pressed="true">Hasil BI &amp; PDF</button>
+          <button type="button" class="tab-btn po-view-tab" data-po-tab="pdf" aria-pressed="false">Data Asli PDF</button>
+          <button type="button" class="tab-btn po-view-tab" data-po-tab="stock" aria-pressed="false">Stok PCS / Karton</button>
+        </nav>
+
+        <div class="tab-panel">
+          <div class="panel-toolbar">
+            <div class="toolbar-left">
+              <span class="sheet-tag">Preview Output Excel A:U</span>
+              <span id="poTableCount" class="hint-text">0 baris</span>
+            </div>
+            <div class="toolbar-right">
+              <span id="poTotalBiSummary" class="hint-text"></span>
+            </div>
+          </div>
+          <div class="sheet-box">
+            <div class="table-scroll">
+              <table class="excel-table" aria-label="Tabel hasil konversi PO">
+                <thead id="poTableHead"></thead>
+                <tbody id="poTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <dialog id="poMappingDialog" class="po-dialog">
+        <form id="poMappingForm" class="po-dialog-form">
+          <div class="po-dialog-head">
+            <div>
+              <span class="ctrl-label">Master Barang BI</span>
+              <h3>Lengkapi / Ubah Produk</h3>
+            </div>
+            <button type="button" id="poCloseDialog" class="btn-icon-remove" aria-label="Tutup">
+              <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />
+              </svg>
+            </button>
+          </div>
+          <p id="poMapProductLabel" class="po-dialog-product"></p>
+          <label class="po-field">
+            <span>Barcode pencocokan</span>
+            <select id="poMapBarcode" required></select>
+          </label>
+          <label class="po-field">
+            <span>Kode SKU BI</span>
+            <input id="poMapSku" list="poMasterOptions" required maxlength="100" placeholder="Ketik SKU BI atau pilih dari master" />
+          </label>
+          <datalist id="poMasterOptions"></datalist>
+          <label class="po-field">
+            <span>Nama barang BI</span>
+            <input id="poMapName" required maxlength="300" placeholder="Nama produk BI" />
+          </label>
+          <label class="po-field">
+            <span>Harga BI per PCS (sebelum pajak)</span>
+            <input id="poMapPrice" type="number" min="0" step="any" required placeholder="Contoh: 12500" />
+          </label>
+          <p class="sub-note">Jika Master Excel sudah diunggah, nama dan harga terisi otomatis saat memilih SKU. Anda juga bisa mengisi manual untuk sesi ini.</p>
+          <div class="po-dialog-actions">
+            <button type="submit" class="btn-primary">Terapkan</button>
+          </div>
+        </form>
+      </dialog>
+    </div>
   </main>
 
   <div id="toast" class="toast" role="status"></div>
 
   <script src="vendor/xlsx.full.min.js"></script>
   <script src="vendor/exceljs.min.js"></script>
+  <script src="vendor/jszip.min.js"></script>
   <script src="app.js"></script>
+  <script type="module" src="auto-po.js"></script>
 </body>
 </html>

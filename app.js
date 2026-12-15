@@ -2298,6 +2298,9 @@
       el.className = 'toast';
     }, 3500);
   }
+  if (typeof window !== 'undefined') {
+    window.showDashboardToast = showToast;
+  }
 
   function updatePageNavBadges() {
     const map = {
@@ -2313,48 +2316,58 @@
   }
 
   function applyPageChrome() {
-    const cfg = getPageConfig(activePage);
     document.querySelectorAll('.page-nav-btn').forEach((btn) => {
       const isAct = btn.getAttribute('data-page') === activePage;
       btn.classList.toggle('active', isAct);
       btn.setAttribute('aria-current', isAct ? 'page' : 'false');
     });
 
-    const setText = (id, txt) => {
-      const el = document.getElementById(id);
-      if (el) el.textContent = txt;
-    };
-    const setHtml = (id, html) => {
-      const el = document.getElementById(id);
-      if (el) el.innerHTML = html;
-    };
+    const backlogView = document.getElementById('backlogView');
+    const autoPoView = document.getElementById('autoPoView');
+    const isAutoPo = activePage === 'auto-po';
+    if (backlogView) backlogView.hidden = isAutoPo;
+    if (autoPoView) autoPoView.hidden = !isAutoPo;
 
-    setText('uploadChannelLabel', cfg.channelLabel);
-    setHtml('uploadTitle', cfg.heroTitleHtml);
-    setText('uploadIntroDesc', cfg.heroSubtitle);
-    setText('dropZoneTitle', cfg.dropTitle);
-    setText('dropZoneSubtitle', cfg.dropSubtitle);
-    setText('guideHeading', cfg.guideHeading);
-    setText('guideStep1Title', cfg.step1Title);
-    setHtml('guideStep1Desc', cfg.step1DescHtml);
-    setText('guideStep2Title', cfg.step2Title);
-    setText('guideStep2Desc', cfg.step2Desc);
-    setText('guideStep3Title', cfg.step3Title);
-    setText('guideStep3Desc', cfg.step3Desc);
-    setText('refDateSubNote', cfg.refDateNote);
-    setText('optExport2Sheet', cfg.opt2SheetLabel);
-    setText('tabLabelBacklogChannel', cfg.backlogTabLabel);
+    if (!isAutoPo) {
+      const cfg = getPageConfig(activePage);
+      const setText = (id, txt) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = txt;
+      };
+      const setHtml = (id, html) => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = html;
+      };
 
-    const selExportFormat = document.getElementById('selExportFormat');
-    if (selExportFormat) selExportFormat.value = state.exportFormat;
+      setText('uploadChannelLabel', cfg.channelLabel);
+      setHtml('uploadTitle', cfg.heroTitleHtml);
+      setText('uploadIntroDesc', cfg.heroSubtitle);
+      setText('dropZoneTitle', cfg.dropTitle);
+      setText('dropZoneSubtitle', cfg.dropSubtitle);
+      setText('guideHeading', cfg.guideHeading);
+      setText('guideStep1Title', cfg.step1Title);
+      setHtml('guideStep1Desc', cfg.step1DescHtml);
+      setText('guideStep2Title', cfg.step2Title);
+      setText('guideStep2Desc', cfg.step2Desc);
+      setText('guideStep3Title', cfg.step3Title);
+      setText('guideStep3Desc', cfg.step3Desc);
+      setText('refDateSubNote', cfg.refDateNote);
+      setText('optExport2Sheet', cfg.opt2SheetLabel);
+      setText('tabLabelBacklogChannel', cfg.backlogTabLabel);
+
+      const selExportFormat = document.getElementById('selExportFormat');
+      if (selExportFormat) selExportFormat.value = state.exportFormat;
+    }
 
     updatePageNavBadges();
   }
 
   function setActivePage(pageId, { updateHash = true } = {}) {
-    const normalized = pageId === 'shopee' ? 'shopee' : 'tiktok';
+    const normalized = pageId === 'shopee' ? 'shopee' : pageId === 'auto-po' ? 'auto-po' : 'tiktok';
     activePage = normalized;
-    state = pagesState[normalized];
+    if (normalized !== 'auto-po') {
+      state = pagesState[normalized];
+    }
     if (updateHash && typeof window !== 'undefined' && window.history && window.location) {
       const targetHash = `#${normalized}`;
       if (window.location.hash !== targetHash) {
@@ -2366,7 +2379,9 @@
       }
     }
     applyPageChrome();
-    refreshAll();
+    if (normalized !== 'auto-po') {
+      refreshAll();
+    }
   }
 
   function renderFileList() {
@@ -3230,11 +3245,24 @@
 
   async function handleFilesSelected(fileList) {
     if (!fileList || fileList.length === 0) return;
+    const filesArr = Array.from(fileList);
+    const pdfFiles = filesArr.filter((f) => /\.pdf$/i.test(f.name));
+    const nonPdfFiles = filesArr.filter((f) => !/\.pdf$/i.test(f.name));
+
+    if (pdfFiles.length > 0 && nonPdfFiles.length === 0) {
+      setActivePage('auto-po');
+      if (typeof window !== 'undefined' && window.AutoPoApp?.processExternalFiles) {
+        showToast('File PDF terdeteksi. Otomatis berpindah ke halaman Auto PO.');
+        await window.AutoPoApp.processExternalFiles(pdfFiles);
+      }
+      return;
+    }
+
     let loadedCount = 0;
     let duplicateCount = 0;
     let switchedToPage = null;
 
-    for (const file of Array.from(fileList)) {
+    for (const file of nonPdfFiles) {
       try {
         const buf = await file.arrayBuffer();
         const crypto = globalThis.crypto?.subtle;
@@ -3300,9 +3328,9 @@
     });
 
     const initialHash = typeof window !== 'undefined' && window.location ? window.location.hash.replace(/^#/, '').toLowerCase() : '';
-    if (initialHash === 'shopee' || initialHash === 'tiktok') {
+    if (initialHash === 'shopee' || initialHash === 'tiktok' || initialHash === 'auto-po') {
       activePage = initialHash;
-      state = pagesState[initialHash];
+      if (initialHash !== 'auto-po') state = pagesState[initialHash];
     }
     applyPageChrome();
 
@@ -3364,7 +3392,7 @@
     if (typeof window !== 'undefined') {
       window.addEventListener('hashchange', () => {
         const nextHash = window.location.hash.replace(/^#/, '').toLowerCase();
-        if ((nextHash === 'shopee' || nextHash === 'tiktok') && nextHash !== activePage) {
+        if ((nextHash === 'shopee' || nextHash === 'tiktok' || nextHash === 'auto-po') && nextHash !== activePage) {
           setActivePage(nextHash, { updateHash: false });
         }
       });
