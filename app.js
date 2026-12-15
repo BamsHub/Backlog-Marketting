@@ -134,7 +134,7 @@
     autoRefDate: true,
     activeTab: 'nomer-pesanan', // 'nomer-pesanan' | 'backlog-tiktok' | 'rekap-backlog'
     brandFilter: 'ALL',
-    sameDayMode: 'instant_sameday', // 'instant_sameday' | 'sameday_only'
+    sameDayMode: 'all', // 'all' | 'instant' | 'sameday' | 'reguler'
     includeInterSlotDone: false, // Tampilkan juga Instant/SameDay yang masuk & selesai di sela jam checkpoint
     includeOlderThanH2: false, // Ikutsertakan order To ship yang lebih lama dari H-2 pada Nomer pesanan
     exportFormat: '3sheet', // '3sheet' (Nomer pesanan + BACK LOG TIKTOK + Backlog) | '2sheet' (Nomer pesanan + BACK LOG TIKTOK) | 'enesis_orig' (Backlog + Nomer pesanan)
@@ -764,6 +764,16 @@
       const dateKey = addDays(todayKey, offset);
       const dateShort = formatDateShortId(dateKey);
       const isReminder = offset >= 0;
+      const groupLabel =
+        offset === -2 ? 'Backlog (H-2)'
+          : offset === -1 ? 'Backlog (H-1)'
+            : offset === 0 ? 'Pesanan Hari Ini (Reminder)'
+              : 'Reminder Besok';
+      const shortGroupLabel =
+        offset === -2 ? 'Backlog (H-2)'
+          : offset === -1 ? 'Backlog (H-1)'
+            : offset === 0 ? 'Hari Ini (Reminder)'
+              : 'Reminder Besok';
       const dayOrders = ordersByDate.get(dateKey) ?? [];
       const slots = CHECKPOINT_HOURS.map((hour) => {
         const slotMs = checkpointEpochMs(dateKey, hour);
@@ -777,6 +787,15 @@
       };
       const invoiceTrackerRows = [];
       const pendingOrders = dayOrders.filter((order) => order.isToShip && !order.shippedTs && !order.cancelledTs);
+      const pendingByType = { INSTANT: 0, 'SAME DAY': 0, REGULER: 0 };
+      const pendingByWh = { JKT: 0, SBY: 0 };
+      const pendingRts = { done: 0, pending: 0 };
+      for (const pOrd of pendingOrders) {
+        pendingByType[pOrd.deliveryCategory] = (pendingByType[pOrd.deliveryCategory] || 0) + 1;
+        pendingByWh[pOrd.warehouseRegion] = (pendingByWh[pOrd.warehouseRegion] || 0) + 1;
+        if (pOrd.rtsTs) pendingRts.done += 1;
+        else pendingRts.pending += 1;
+      }
 
       for (const order of validOrders) {
         const awaiting = slots.map((slot) => slot.available && wasOrderBacklogAtTime(order, slot.slotMs));
@@ -821,18 +840,48 @@
       }
 
       return {
+        offset,
         dateKey,
         dateShort,
         dateSlash: formatDateSlash(dateKey),
-        dateLabel: dateShort + (isReminder ? ' · Reminder gudang' : ' · Backlog'),
+        groupLabel,
+        shortGroupLabel,
+        dateLabel: `${dateShort} · ${shortGroupLabel}`,
         isReminder,
         slots,
         counts,
         invoiceTrackerRows,
         pendingOrders,
+        pendingByType,
+        pendingByWh,
+        pendingRts,
         pendingCount: dayOrders.length ? pendingOrders.length : null
       };
     });
+  }
+
+  function computeRtsBreakdown(ordersList) {
+    const byType = {
+      INSTANT: { total: 0, rtsDone: 0, rtsPending: 0 },
+      'SAME DAY': { total: 0, rtsDone: 0, rtsPending: 0 },
+      REGULER: { total: 0, rtsDone: 0, rtsPending: 0 }
+    };
+    let total = 0;
+    let rtsDone = 0;
+    let rtsPending = 0;
+    for (const ord of ordersList) {
+      const bucket = byType[ord.deliveryCategory] || byType.REGULER;
+      bucket.total += 1;
+      total += 1;
+      if (ord.rtsTs) {
+        bucket.rtsDone += 1;
+        rtsDone += 1;
+      } else {
+        bucket.rtsPending += 1;
+        rtsPending += 1;
+      }
+    }
+    return { total, rtsDone, rtsPending, byType };
   }
 
   function computeBacklogData() {
@@ -896,23 +945,36 @@
       ? [...toShipInWindow, ...toShipOlderThanH2]
       : [...toShipInWindow];
 
-    const priorityOrdersByType = {
+    const ordersByType = {
+      INSTANT: nomerPesananList.filter((order) => order.deliveryCategory === 'INSTANT'),
       'SAME DAY': nomerPesananList.filter((order) => order.deliveryCategory === 'SAME DAY'),
-      INSTANT: state.sameDayMode === 'sameday_only'
-        ? []
-        : nomerPesananList.filter((order) => order.deliveryCategory === 'INSTANT')
+      REGULER: nomerPesananList.filter((order) => order.deliveryCategory === 'REGULER')
     };
+    const rtsSummary = computeRtsBreakdown(nomerPesananList);
+
+    const nowWibMs = Date.now() + WIB_OFFSET_MS;
+    const todayWibKey = new Date(nowWibMs).toISOString().slice(0, 10);
+    const todayWibFullId = formatDateFullId(todayWibKey);
+    const todayWibSlash = formatDateSlash(todayWibKey);
+    const isRefToday = refDateKey === todayWibKey;
 
     // ==================== REKAP JKT / SBY PER TANGGAL (H-2, H-1, H) ====================
     function buildBrandSummary(ordersList) {
-      const rows = checkDates.map((dk) => ({
+      const rows = checkDates.map((dk, idx) => ({
         dateKey: dk,
         dateSlash: formatDateSlash(dk),
+        roleLabel:
+          idx === 0 ? 'Backlog (H-2)'
+            : idx === 1 ? 'Backlog (H-1)'
+              : isRefToday ? 'Pesanan Hari Ini (H)' : 'Pesanan Hari Acuan (H)',
+        isBacklog: idx < 2,
         JKT: 0,
         SBY: 0,
         INSTANT: 0,
         'SAME DAY': 0,
         REGULER: 0,
+        rtsDone: 0,
+        rtsPending: 0,
         total: 0
       }));
       const idxByDate = new Map(checkDates.map((dk, i) => [dk, i]));
@@ -923,23 +985,31 @@
         if (idx === undefined) continue;
         rows[idx][ord.warehouseRegion] += 1;
         rows[idx][ord.deliveryCategory] += 1;
+        if (ord.rtsTs) rows[idx].rtsDone += 1;
+        else rows[idx].rtsPending += 1;
         rows[idx].total += 1;
       }
 
-      const totals = rows.reduce(
+      const sumRows = (subset) => subset.reduce(
         (acc, r) => {
           acc.JKT += r.JKT;
           acc.SBY += r.SBY;
           acc.INSTANT += r.INSTANT;
           acc['SAME DAY'] += r['SAME DAY'];
           acc.REGULER += r.REGULER;
+          acc.rtsDone += r.rtsDone;
+          acc.rtsPending += r.rtsPending;
           acc.total += r.total;
           return acc;
         },
-        { JKT: 0, SBY: 0, INSTANT: 0, 'SAME DAY': 0, REGULER: 0, total: 0 }
+        { JKT: 0, SBY: 0, INSTANT: 0, 'SAME DAY': 0, REGULER: 0, rtsDone: 0, rtsPending: 0, total: 0 }
       );
 
-      return { rows, totals };
+      const totals = sumRows(rows);
+      const backlogTotals = sumRows(rows.slice(0, 2));
+      const currentDayRow = rows[2];
+
+      return { rows, totals, backlogTotals, currentDayRow };
     }
 
     const activeSummary = buildBrandSummary(activeOrdersIter);
@@ -957,8 +1027,6 @@
     );
 
     const tiktokSnapshot = getTiktokSnapshot(state.files);
-    // Stempel waktu dalam file menggunakan jam WIB yang direpresentasikan sebagai UTC.
-    const nowWibMs = Date.now() + WIB_OFFSET_MS;
     const tiktokCutoffMs = Math.min(nowWibMs, tiktokSnapshot?.epochMs ?? -Infinity);
     const cutoffIso = tiktokSnapshot ? new Date(tiktokCutoffMs).toISOString() : '';
     const tiktokDailyBlocks = buildTiktokDailyBlocks(activeOrdersIter, nowWibMs, tiktokCutoffMs);
@@ -967,6 +1035,10 @@
       refDateKey,
       refDateFullId: formatDateFullId(refDateKey),
       refDateSlash: formatDateSlash(refDateKey),
+      todayWibKey,
+      todayWibFullId,
+      todayWibSlash,
+      isRefToday,
       checkDates,
       periodLabel: `${formatDateSlash(checkDates[0])} s/d ${formatDateSlash(checkDates[2])} (H-2 s/d H)`,
       latestExportLabel: latestExportTs ? latestExportTs.dateTimeDisplay : '-',
@@ -974,7 +1046,8 @@
       warehouseSummaryLabel: warehouseNames.length > 0 ? warehouseNames.slice(0, 3).join(' · ') : 'Gudang JKT & SBY',
       totalUniqueAllStatuses: activeOrdersIter.length,
       nomerPesananList,
-      priorityOrdersByType,
+      ordersByType,
+      rtsSummary,
       toShipInWindow,
       toShipOlderThanH2,
       activeSummary,
@@ -999,165 +1072,326 @@
     return { type: 'pattern', pattern: 'solid', fgColor: { argb } };
   }
 
+  function writeExcelRtsCells(ws, timeAddress, statusAddress, timestamp) {
+    const timeCell = ws.getCell(timeAddress);
+    if (timestamp) {
+      // epochMs menyimpan jam lokal dari ekspor dalam komponen UTC.
+      timeCell.value = new Date(timestamp.epochMs);
+      timeCell.numFmt = 'dd/mm/yyyy hh:mm:ss';
+      timeCell.font = { name: 'Calibri', size: 10 };
+    } else {
+      timeCell.value = 'Belum RTS';
+      timeCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF7B4E1E' } };
+    }
+    timeCell.border = THIN_BORDER;
+    timeCell.alignment = { horizontal: 'center', vertical: 'middle' };
+
+    const statusCell = ws.getCell(statusAddress);
+    statusCell.value = timestamp ? 'Sudah RTS' : 'Belum RTS';
+    statusCell.font = {
+      name: 'Calibri',
+      size: 10,
+      bold: true,
+      color: { argb: timestamp ? 'FF245747' : 'FF7B4E1E' }
+    };
+    statusCell.fill = fillSolid(timestamp ? 'FFE2EFDA' : 'FFFFF2CC');
+    statusCell.border = THIN_BORDER;
+    statusCell.alignment = { horizontal: 'center', vertical: 'middle' };
+  }
+
   function buildSheetNomerPesanan(wb, data) {
     const ws = wb.addWorksheet('Nomer pesanan');
     ws.views = [{ state: 'frozen', ySplit: 2 }];
 
-    const brandTitle = `Tiktok & Tokopedia ${data.activeBrandLabel}`;
-
-    ws.getCell('B1').value = brandTitle;
-    ws.getCell('B1').font = { name: 'Calibri', size: 11, bold: true };
-    ws.getCell('B1').fill = fillSolid('FFD9EAD3');
-
-    const leftHeaders = [
-      { col: 'B', text: 'Invoice' },
-      { col: 'C', text: 'Resi' },
-      { col: 'D', text: 'Warehouse' },
-      { col: 'E', text: 'Date' },
-      { col: 'J', text: 'RTS Time (Invoice)' }
-    ];
-    const sameDayHeaders = [
-      { col: 'F', text: 'Same Day ID' },
-      { col: 'G', text: 'Resi' },
-      { col: 'H', text: 'Date' },
-      { col: 'I', text: 'Warehouse' },
-      { col: 'K', text: 'RTS Time (Same Day)' }
-    ];
-    const instantHeaders = [
-      { col: 'L', text: 'Instant ID' },
-      { col: 'M', text: 'Resi' },
-      { col: 'N', text: 'Date' },
-      { col: 'O', text: 'Warehouse' },
-      { col: 'P', text: 'RTS Time (Instant)' }
-    ];
-
     function writeHeader(cell, text, color) {
       cell.value = text;
-      cell.font = { name: 'Calibri', size: 11, bold: true };
+      cell.font = { name: 'Calibri', size: 10, bold: true };
       cell.fill = fillSolid(color);
       cell.border = THIN_BORDER;
-      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    }
+
+    function writeGroupBanner(rangeRef, startCell, text, color, cols) {
+      ws.mergeCells(rangeRef);
+      writeHeader(ws.getCell(startCell), text, color);
+      cols.forEach((col) => {
+        ws.getCell(`${col}1`).border = THIN_BORDER;
+        ws.getCell(`${col}1`).fill = fillSolid(color);
+      });
     }
 
     function writeHeaders(headers, color) {
       headers.forEach(({ col, text }) => writeHeader(ws.getCell(`${col}2`), text, color));
     }
 
-    ws.mergeCells('F1:I1');
-    ws.mergeCells('L1:P1');
-    writeHeader(ws.getCell('F1'), 'Same Day', 'FFFFF2CC');
-    writeHeader(ws.getCell('L1'), 'Instant', 'FFD0E0E3');
-    writeHeaders(leftHeaders, 'FFD9EAD3');
-    writeHeaders(sameDayHeaders, 'FFFFF2CC');
+    const rtsAll = data.rtsSummary;
+    const rtsInst = rtsAll.byType.INSTANT;
+    const rtsSd = rtsAll.byType['SAME DAY'];
+    const rtsReg = rtsAll.byType.REGULER;
+
+    const masterTitle = `Tiktok & Tokopedia ${data.activeBrandLabel} — Semua "To ship" (Total: ${rtsAll.total} · Sudah RTS: ${rtsAll.rtsDone} | Belum RTS: ${rtsAll.rtsPending})`;
+    const instantTitle = `Instant (Total: ${rtsInst.total} · Sudah RTS: ${rtsInst.rtsDone} | Belum RTS: ${rtsInst.rtsPending})`;
+    const sameDayTitle = `Same Day (Total: ${rtsSd.total} · Sudah RTS: ${rtsSd.rtsDone} | Belum RTS: ${rtsSd.rtsPending})`;
+    const regulerTitle = `Reguler (Total: ${rtsReg.total} · Sudah RTS: ${rtsReg.rtsDone} | Belum RTS: ${rtsReg.rtsPending})`;
+
+    const masterHeaders = [
+      { col: 'B', text: 'Invoice' },
+      { col: 'C', text: 'Resi' },
+      { col: 'D', text: 'Warehouse' },
+      { col: 'E', text: 'Tipe Pengiriman' },
+      { col: 'F', text: 'Date' },
+      { col: 'G', text: 'RTS Time' },
+      { col: 'H', text: 'Status RTS' }
+    ];
+    const instantHeaders = [
+      { col: 'J', text: 'Instant ID' },
+      { col: 'K', text: 'Resi' },
+      { col: 'L', text: 'Warehouse' },
+      { col: 'M', text: 'Date' },
+      { col: 'N', text: 'RTS Time (Instant)' },
+      { col: 'O', text: 'Status RTS' }
+    ];
+    const sameDayHeaders = [
+      { col: 'Q', text: 'Same Day ID' },
+      { col: 'R', text: 'Resi' },
+      { col: 'S', text: 'Warehouse' },
+      { col: 'T', text: 'Date' },
+      { col: 'U', text: 'RTS Time (Same Day)' },
+      { col: 'V', text: 'Status RTS' }
+    ];
+    const regulerHeaders = [
+      { col: 'X', text: 'Reguler ID' },
+      { col: 'Y', text: 'Resi' },
+      { col: 'Z', text: 'Warehouse' },
+      { col: 'AA', text: 'Date' },
+      { col: 'AB', text: 'RTS Time (Reguler)' },
+      { col: 'AC', text: 'Status RTS' }
+    ];
+
+    writeGroupBanner('B1:H1', 'B1', masterTitle, 'FFD9EAD3', ['B', 'C', 'D', 'E', 'F', 'G', 'H']);
+    writeGroupBanner('J1:O1', 'J1', instantTitle, 'FFD0E0E3', ['J', 'K', 'L', 'M', 'N', 'O']);
+    writeGroupBanner('Q1:V1', 'Q1', sameDayTitle, 'FFFFF2CC', ['Q', 'R', 'S', 'T', 'U', 'V']);
+    writeGroupBanner('X1:AC1', 'X1', regulerTitle, 'FFEAECEF', ['X', 'Y', 'Z', 'AA', 'AB', 'AC']);
+
+    writeHeaders(masterHeaders, 'FFD9EAD3');
     writeHeaders(instantHeaders, 'FFD0E0E3');
+    writeHeaders(sameDayHeaders, 'FFFFF2CC');
+    writeHeaders(regulerHeaders, 'FFEAECEF');
+    ws.getRow(1).height = 24;
+    ws.getRow(2).height = 22;
 
-    function writeRtsTime(address, timestamp) {
-      const cell = ws.getCell(address);
-      // epochMs menyimpan jam lokal dari ekspor dalam komponen UTC.
-      cell.value = timestamp ? new Date(timestamp.epochMs) : null;
-      cell.numFmt = 'dd/mm/yyyy hh:mm:ss';
-      cell.border = THIN_BORDER;
-      cell.alignment = { horizontal: 'center' };
-    }
+    if (data.nomerPesananList.length === 0) {
+      ws.mergeCells('B3:H3');
+      const emptyCell = ws.getCell('B3');
+      emptyCell.value = 'Tidak ada pesanan "To ship" pada rentang tanggal ini.';
+      emptyCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF666666' } };
+      emptyCell.alignment = { horizontal: 'center' };
+      emptyCell.border = THIN_BORDER;
+    } else {
+      data.nomerPesananList.forEach((ord, idx) => {
+        const r = idx + 3;
+        const cInv = ws.getCell(`B${r}`);
+        cInv.value = String(ord.orderId);
+        cInv.numFmt = '@';
+        cInv.border = THIN_BORDER;
 
-    data.nomerPesananList.forEach((ord, idx) => {
-      const r = idx + 3;
-      const cInv = ws.getCell(`B${r}`);
-      cInv.value = String(ord.orderId);
-      cInv.numFmt = '@';
-      cInv.border = THIN_BORDER;
+        const cResi = ws.getCell(`C${r}`);
+        cResi.value = String(ord.trackingId || '');
+        cResi.numFmt = '@';
+        cResi.border = THIN_BORDER;
 
-      const cResi = ws.getCell(`C${r}`);
-      cResi.value = String(ord.trackingId || '');
-      cResi.numFmt = '@';
-      cResi.border = THIN_BORDER;
+        const cWh = ws.getCell(`D${r}`);
+        cWh.value = ord.warehouseName;
+        cWh.border = THIN_BORDER;
 
-      const cWh = ws.getCell(`D${r}`);
-      cWh.value = ord.warehouseName;
-      cWh.border = THIN_BORDER;
+        const cType = ws.getCell(`E${r}`);
+        cType.value = ord.deliveryCategory;
+        cType.border = THIN_BORDER;
+        cType.alignment = { horizontal: 'center' };
+        if (ord.deliveryCategory === 'INSTANT') cType.fill = fillSolid('FFD0E0E3');
+        else if (ord.deliveryCategory === 'SAME DAY') cType.fill = fillSolid('FFFFF2CC');
 
-      const cDt = ws.getCell(`E${r}`);
-      cDt.value = ord.dateSlash;
-      cDt.numFmt = '@';
-      cDt.border = THIN_BORDER;
-      cDt.alignment = { horizontal: 'center' };
+        const cDt = ws.getCell(`F${r}`);
+        cDt.value = ord.dateSlash;
+        cDt.numFmt = '@';
+        cDt.border = THIN_BORDER;
+        cDt.alignment = { horizontal: 'center' };
 
-      writeRtsTime(`J${r}`, ord.rtsTs);
-    });
-
-    function writePriorityOrders(orders, headers) {
-      orders.forEach((order, index) => {
-        const row = index + 3;
-        const values = [String(order.orderId), String(order.trackingId || ''), order.dateSlash, order.warehouseName];
-        values.forEach((value, index) => {
-          const cell = ws.getCell(`${headers[index].col}${row}`);
-          cell.value = value;
-          cell.border = THIN_BORDER;
-          if (index < 3) cell.numFmt = '@';
-          if (index === 2) cell.alignment = { horizontal: 'center' };
-        });
-        writeRtsTime(`${headers[4].col}${row}`, order.rtsTs);
+        writeExcelRtsCells(ws, `G${r}`, `H${r}`, ord.rtsTs);
       });
     }
-    writePriorityOrders(data.priorityOrdersByType['SAME DAY'], sameDayHeaders);
-    writePriorityOrders(data.priorityOrdersByType.INSTANT, instantHeaders);
+
+    function writeCategoryOrders(orders, headers, label) {
+      if (orders.length === 0) {
+        ws.mergeCells(`${headers[0].col}3:${headers[5].col}3`);
+        const emptyCell = ws.getCell(`${headers[0].col}3`);
+        emptyCell.value = `Tidak ada pesanan ${label} yang belum dikirim.`;
+        emptyCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF666666' } };
+        emptyCell.alignment = { horizontal: 'center' };
+        headers.forEach(({ col }) => (ws.getCell(`${col}3`).border = THIN_BORDER));
+        return;
+      }
+      orders.forEach((order, index) => {
+        const row = index + 3;
+        const values = [String(order.orderId), String(order.trackingId || ''), order.warehouseName, order.dateSlash];
+        values.forEach((value, idx) => {
+          const cell = ws.getCell(`${headers[idx].col}${row}`);
+          cell.value = value;
+          cell.border = THIN_BORDER;
+          if (idx === 0 || idx === 1 || idx === 3) cell.numFmt = '@';
+          if (idx === 3) cell.alignment = { horizontal: 'center' };
+        });
+        writeExcelRtsCells(ws, `${headers[4].col}${row}`, `${headers[5].col}${row}`, order.rtsTs);
+      });
+    }
+
+    writeCategoryOrders(data.ordersByType.INSTANT, instantHeaders, 'Instant');
+    writeCategoryOrders(data.ordersByType['SAME DAY'], sameDayHeaders, 'Same Day');
+    writeCategoryOrders(data.ordersByType.REGULER, regulerHeaders, 'Reguler');
 
     ws.columns = [
       { width: 4 },  // A
       { width: 24 }, // B Invoice
-      { width: 28 }, // C Resi
+      { width: 26 }, // C Resi
       { width: 22 }, // D Warehouse
-      { width: 14 }, // E Date
-      { width: 24 }, // F Same Day ID
-      { width: 28 }, // G Resi
-      { width: 14 }, // H Date
-      { width: 22 }, // I Warehouse
-      { width: 24 }, // J RTS Time (Invoice)
-      { width: 24 }, // K RTS Time (Same Day)
-      { width: 24 }, // L Instant ID
-      { width: 28 }, // M Resi
-      { width: 14 }, // N Date
-      { width: 22 }, // O Warehouse
-      { width: 24 }  // P RTS Time (Instant)
+      { width: 16 }, // E Tipe
+      { width: 13 }, // F Date
+      { width: 21 }, // G RTS Time
+      { width: 13 }, // H Status RTS
+      { width: 3 },  // I spacer
+      { width: 24 }, // J Instant ID
+      { width: 26 }, // K Resi
+      { width: 22 }, // L Warehouse
+      { width: 13 }, // M Date
+      { width: 21 }, // N RTS Time (Instant)
+      { width: 13 }, // O Status RTS
+      { width: 3 },  // P spacer
+      { width: 24 }, // Q Same Day ID
+      { width: 26 }, // R Resi
+      { width: 22 }, // S Warehouse
+      { width: 13 }, // T Date
+      { width: 21 }, // U RTS Time (Same Day)
+      { width: 13 }, // V Status RTS
+      { width: 3 },  // W spacer
+      { width: 24 }, // X Reguler ID
+      { width: 26 }, // Y Resi
+      { width: 22 }, // Z Warehouse
+      { width: 13 }, // AA Date
+      { width: 21 }, // AB RTS Time (Reguler)
+      { width: 13 }  // AC Status RTS
     ];
   }
 
   function buildSheetBacklogTiktok(wb, data) {
     const ws = wb.addWorksheet('BACK LOG TIKTOK');
+    const types = ['INSTANT', 'SAME DAY', 'REGULER'];
+    const typeFill = { INSTANT: 'FFD0E0E3', 'SAME DAY': 'FFFFF2CC', REGULER: 'FFEFEFEF' };
+    const statusFill = { 'on process': 'FFFFF2CC', done: 'FFD9EAD3', dibatalkan: 'FFF4CCCC' };
 
-    // ==================== BAGIAN ATAS (BARIS 2-6): MATRIKS RINGKASAN HARIAN ====================
-    ws.mergeCells('B2:B3');
-    const hdrType = ws.getCell('B2');
+    const writeSectionLabel = (row, endCol, value, fill, opts = {}) => {
+      ws.mergeCells(row, 2, row, endCol);
+      const cell = ws.getCell(row, 2);
+      cell.value = value;
+      cell.font = {
+        name: 'Arial',
+        size: opts.size || 10,
+        bold: opts.bold !== undefined ? opts.bold : Boolean(fill),
+        italic: opts.italic !== undefined ? opts.italic : !fill
+      };
+      cell.alignment = { horizontal: opts.align || 'left', vertical: 'middle', wrapText: true };
+      for (let c = 2; c <= endCol; c++) {
+        ws.getCell(row, c).border = THIN_BORDER;
+        if (fill) ws.getCell(row, c).fill = fillSolid(fill);
+      }
+    };
+
+    // ==================== HEADER PENJELASAN BACKLOG & PESANAN HARI INI (BARIS 1-4) ====================
+    const b0 = data.tiktokDailyBlocks[0];
+    const b1 = data.tiktokDailyBlocks[1];
+    const b2 = data.tiktokDailyBlocks[2];
+    const b3 = data.tiktokDailyBlocks[3];
+    const backlogBlocks = [b0, b1];
+    const sumPendingBlocks = (list) => list.reduce(
+      (acc, blk) => {
+        acc.INSTANT += blk.pendingByType.INSTANT;
+        acc['SAME DAY'] += blk.pendingByType['SAME DAY'];
+        acc.REGULER += blk.pendingByType.REGULER;
+        acc.JKT += blk.pendingByWh.JKT;
+        acc.SBY += blk.pendingByWh.SBY;
+        acc.rtsDone += blk.pendingRts.done;
+        acc.rtsPending += blk.pendingRts.pending;
+        acc.total += blk.pendingOrders.length;
+        return acc;
+      },
+      { INSTANT: 0, 'SAME DAY': 0, REGULER: 0, JKT: 0, SBY: 0, rtsDone: 0, rtsPending: 0, total: 0 }
+    );
+    const blSum = sumPendingBlocks(backlogBlocks);
+    const tdSum = sumPendingBlocks([b2]);
+    const allOpenSum = sumPendingBlocks(data.tiktokDailyBlocks);
+
+    writeSectionLabel(
+      1, 14,
+      `BACK LOG TIKTOK — ${data.activeBrandLabel} | Tanggal Hari Ini (WIB): ${data.todayWibFullId}`,
+      'FFD9EAD3',
+      { size: 11, bold: true, italic: false }
+    );
+    ws.getRow(1).height = 24;
+
+    writeSectionLabel(
+      2, 14,
+      `Brand: ${data.activeBrandLabel}  |  Update Data File: ${data.latestExportLabel} WIB  |  Batas Data Checkpoint: ${data.tiktokCutoffLabel ? data.tiktokCutoffLabel + ' WIB' : 'Belum diketahui'}`,
+      'FFF4F6F2',
+      { bold: false, italic: false }
+    );
+    writeSectionLabel(
+      3, 14,
+      `Penjelasan Tanggal: Backlog (H-2 & H-1) = ${b0.dateSlash} & ${b1.dateSlash} (pesanan 2 hari ke belakang belum terkirim)  |  Pesanan Hari Ini (Reminder Gudang) = ${b2.dateSlash}  |  Reminder Besok = ${b3.dateSlash}`,
+      'FFF4F6F2',
+      { bold: false, italic: false }
+    );
+    writeSectionLabel(
+      4, 14,
+      `Ringkasan Terbuka Saat Ekspor: Backlog (H-2 & H-1) = ${blSum.total} pesanan (Instant: ${blSum.INSTANT}, Same Day: ${blSum['SAME DAY']}, Reguler: ${blSum.REGULER} · Sudah RTS: ${blSum.rtsDone} | Belum RTS: ${blSum.rtsPending})  |  Pesanan Hari Ini (${b2.dateShort}) = ${tdSum.total} pesanan (Instant: ${tdSum.INSTANT}, Same Day: ${tdSum['SAME DAY']}, Reguler: ${tdSum.REGULER} · Sudah RTS: ${tdSum.rtsDone} | Belum RTS: ${tdSum.rtsPending})`,
+      'FFFFF9E6',
+      { bold: false, italic: false }
+    );
+    ws.getRow(2).height = 20;
+    ws.getRow(3).height = 22;
+    ws.getRow(4).height = 28;
+
+    // ==================== BAGIAN ATAS (BARIS 6-11): MATRIKS CHECKPOINT MULTI-HARI ====================
+    const topStartRow = 6;
+    ws.mergeCells(`B${topStartRow}:B${topStartRow + 1}`);
+    const hdrType = ws.getCell(`B${topStartRow}`);
     hdrType.value = 'TYPE PENGIRIMAN';
     hdrType.font = { name: 'Arial', size: 10, bold: true };
     hdrType.fill = fillSolid('FFD9EAD3');
     hdrType.alignment = { horizontal: 'center', vertical: 'middle' };
-    ws.getCell('B2').border = THIN_BORDER;
-    ws.getCell('B3').border = THIN_BORDER;
+    ws.getCell(`B${topStartRow}`).border = THIN_BORDER;
+    ws.getCell(`B${topStartRow + 1}`).border = THIN_BORDER;
 
-    const types = ['INSTANT', 'SAME DAY', 'REGULER'];
     types.forEach((t, i) => {
-      const cell = ws.getCell(4 + i, 2);
+      const cell = ws.getCell(topStartRow + 2 + i, 2);
       cell.value = t;
       cell.font = { name: 'Arial', size: 10, bold: true };
       cell.border = THIN_BORDER;
     });
 
     data.tiktokDailyBlocks.forEach((blk, dIdx) => {
-      const startCol = 3 + dIdx * 3; // C=3, F=6, I=9
-      ws.mergeCells(2, startCol, 2, startCol + 2);
-      const dCell = ws.getCell(2, startCol);
+      const startCol = 3 + dIdx * 3; // C=3, F=6, I=9, L=12
+      ws.mergeCells(topStartRow, startCol, topStartRow, startCol + 2);
+      const dCell = ws.getCell(topStartRow, startCol);
       dCell.value = blk.dateLabel;
       dCell.font = { name: 'Arial', size: 10, bold: true };
       dCell.fill = fillSolid(blk.isReminder ? 'FFFFF2CC' : 'FFD9EAD3');
       dCell.alignment = { horizontal: 'center', vertical: 'middle' };
       for (let c = startCol; c <= startCol + 2; c++) {
-        ws.getCell(2, c).border = THIN_BORDER;
+        ws.getCell(topStartRow, c).border = THIN_BORDER;
       }
 
       blk.slots.forEach((slot, sIdx) => {
         const col = startCol + sIdx;
-        const tCell = ws.getCell(3, col);
+        const tCell = ws.getCell(topStartRow + 1, col);
         tCell.value = slot.label;
         tCell.font = { name: 'Arial', size: 10, bold: true };
         tCell.fill = fillSolid('FFEFEFEF');
@@ -1165,7 +1399,7 @@
         tCell.border = THIN_BORDER;
 
         types.forEach((tp, tIdx) => {
-          const vCell = ws.getCell(4 + tIdx, col);
+          const vCell = ws.getCell(topStartRow + 2 + tIdx, col);
           vCell.value = blk.counts[tp][sIdx];
           vCell.font = { name: 'Arial', size: 10 };
           vCell.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -1173,37 +1407,127 @@
         });
       });
 
-      ws.mergeCells(7, startCol, 7, startCol + 2);
-      const pendingCell = ws.getCell(7, startCol);
+      const pendingRow = topStartRow + 5;
+      ws.mergeCells(pendingRow, startCol, pendingRow, startCol + 2);
+      const pendingCell = ws.getCell(pendingRow, startCol);
       pendingCell.value = blk.pendingCount;
       pendingCell.font = { bold: true };
       pendingCell.alignment = { horizontal: 'center' };
-      pendingCell.border = THIN_BORDER;
+      for (let c = startCol; c <= startCol + 2; c++) {
+        ws.getCell(pendingRow, c).border = THIN_BORDER;
+      }
     });
 
-    ws.getCell('B7').value = 'Sisa saat ekspor';
-    ws.getCell('B7').font = { bold: true };
-    ws.getCell('B7').border = THIN_BORDER;
-    ws.mergeCells('B8:N8');
-    ws.getCell('B8').value = data.tiktokCutoffLabel
-      ? `Batas data checkpoint ${data.tiktokCutoffLabel} WIB`
-      : 'Belum ada waktu ekspor untuk memverifikasi checkpoint';
-    ws.mergeCells('B9:N9');
-    ws.getCell('B9').value = TIKTOK_TOMORROW_REMINDER;
+    const pendingRow = topStartRow + 5;
+    ws.getCell(`B${pendingRow}`).value = 'Sisa saat ekspor';
+    ws.getCell(`B${pendingRow}`).font = { bold: true };
+    ws.getCell(`B${pendingRow}`).border = THIN_BORDER;
+    ws.mergeCells(`B${pendingRow + 1}:N${pendingRow + 1}`);
+    ws.getCell(`B${pendingRow + 1}`).value = TIKTOK_TOMORROW_REMINDER;
+    ws.getCell(`B${pendingRow + 1}`).font = { name: 'Arial', size: 10, italic: true };
 
-    const typeFill = { INSTANT: 'FFD0E0E3', 'SAME DAY': 'FFFFF2CC', REGULER: 'FFEFEFEF' };
-    const statusFill = { 'on process': 'FFFFF2CC', done: 'FFD9EAD3', dibatalkan: 'FFF4CCCC' };
-    const writeSectionLabel = (row, endCol, value, fill) => {
-      ws.mergeCells(row, 2, row, endCol);
-      const cell = ws.getCell(row, 2);
-      cell.value = value;
-      cell.font = { name: 'Arial', size: 10, bold: Boolean(fill), italic: !fill };
-      cell.border = THIN_BORDER;
-      if (fill) cell.fill = fillSolid(fill);
+    // ==================== RINGKASAN DETAIL BACKLOG, HARI INI & STATUS RTS PER TANGGAL ====================
+    let row = pendingRow + 3;
+    writeSectionLabel(row++, 14, 'Ringkasan Detail Backlog, Pesanan Hari Ini & Status RTS per Tanggal (WIB)', 'FFD9EAD3', { bold: true, italic: false });
+
+    const recapCols = [
+      [2, 2, 'Tanggal'],
+      [3, 5, 'Kelompok / Keterangan'],
+      [6, 6, 'Instant'],
+      [7, 7, 'Same Day'],
+      [8, 8, 'Reguler'],
+      [9, 9, 'Sudah RTS'],
+      [10, 10, 'Belum RTS'],
+      [11, 11, 'JKT'],
+      [12, 12, 'SBY'],
+      [13, 14, 'Total Terbuka']
+    ];
+    const writeRecapRow = (r, values, { isHeader = false, fill = null, bold = false, isFormula = false } = {}) => {
+      recapCols.forEach(([first, last], idx) => {
+        if (first !== last) ws.mergeCells(r, first, r, last);
+        const cell = ws.getCell(r, first);
+        cell.value = values[idx];
+        cell.font = { name: 'Arial', size: 10, bold: isHeader || bold || idx === 9 };
+        cell.alignment = { horizontal: idx === 1 && !isHeader ? 'left' : 'center', vertical: 'middle', wrapText: true };
+        if (!isHeader && idx >= 2) {
+          cell.numFmt = idx === 9 || bold ? '#,##0' : '#,##0;-#,##0;"-"';
+        }
+        if (!isHeader && idx === 0) cell.numFmt = '@';
+        for (let c = first; c <= last; c++) {
+          ws.getCell(r, c).border = THIN_BORDER;
+          if (isHeader) ws.getCell(r, c).fill = fillSolid('FFEFEFEF');
+          else if (fill) ws.getCell(r, c).fill = fillSolid(fill);
+        }
+      });
     };
-    const writeDetailRow = (row, values, { header = false, invoice = false } = {}) => {
+
+    writeRecapRow(row++, recapCols.map((c) => c[2]), { isHeader: true });
+    const recapDataStart = row;
+    data.tiktokDailyBlocks.forEach((blk) => {
+      const r = row++;
+      const totalVal = blk.pendingOrders.length;
+      writeRecapRow(r, [
+        blk.dateSlash,
+        blk.groupLabel,
+        blk.pendingByType.INSTANT,
+        blk.pendingByType['SAME DAY'],
+        blk.pendingByType.REGULER,
+        blk.pendingRts.done,
+        blk.pendingRts.pending,
+        blk.pendingByWh.JKT,
+        blk.pendingByWh.SBY,
+        { formula: `SUM(F${r}:H${r})`, result: totalVal }
+      ], { fill: blk.offset === 0 ? 'FFFFF9E6' : null });
+    });
+    const rBlEnd = recapDataStart + 1;
+    const rTodayRow = recapDataStart + 2;
+    const rAllEnd = recapDataStart + 3;
+
+    const blSubRow = row++;
+    writeRecapRow(blSubRow, [
+      'Subtotal',
+      `Total Backlog (${b0.dateShort} & ${b1.dateShort})`,
+      { formula: `SUM(F${recapDataStart}:F${rBlEnd})`, result: blSum.INSTANT },
+      { formula: `SUM(G${recapDataStart}:G${rBlEnd})`, result: blSum['SAME DAY'] },
+      { formula: `SUM(H${recapDataStart}:H${rBlEnd})`, result: blSum.REGULER },
+      { formula: `SUM(I${recapDataStart}:I${rBlEnd})`, result: blSum.rtsDone },
+      { formula: `SUM(J${recapDataStart}:J${rBlEnd})`, result: blSum.rtsPending },
+      { formula: `SUM(K${recapDataStart}:K${rBlEnd})`, result: blSum.JKT },
+      { formula: `SUM(L${recapDataStart}:L${rBlEnd})`, result: blSum.SBY },
+      { formula: `SUM(M${recapDataStart}:M${rBlEnd})`, result: blSum.total }
+    ], { fill: 'FFF4F6F2', bold: true });
+
+    const tdSubRow = row++;
+    writeRecapRow(tdSubRow, [
+      'Hari Ini',
+      `Total Pesanan Hari Ini (${b2.dateSlash})`,
+      { formula: `F${rTodayRow}`, result: tdSum.INSTANT },
+      { formula: `G${rTodayRow}`, result: tdSum['SAME DAY'] },
+      { formula: `H${rTodayRow}`, result: tdSum.REGULER },
+      { formula: `I${rTodayRow}`, result: tdSum.rtsDone },
+      { formula: `J${rTodayRow}`, result: tdSum.rtsPending },
+      { formula: `K${rTodayRow}`, result: tdSum.JKT },
+      { formula: `L${rTodayRow}`, result: tdSum.SBY },
+      { formula: `M${rTodayRow}`, result: tdSum.total }
+    ], { fill: 'FFFFF2CC', bold: true });
+
+    const grandRow = row++;
+    writeRecapRow(grandRow, [
+      'Grand Total',
+      'Total Semua Pesanan Terbuka (H-2 s/d H+1)',
+      { formula: `SUM(F${recapDataStart}:F${rAllEnd})`, result: allOpenSum.INSTANT },
+      { formula: `SUM(G${recapDataStart}:G${rAllEnd})`, result: allOpenSum['SAME DAY'] },
+      { formula: `SUM(H${recapDataStart}:H${rAllEnd})`, result: allOpenSum.REGULER },
+      { formula: `SUM(I${recapDataStart}:I${rAllEnd})`, result: allOpenSum.rtsDone },
+      { formula: `SUM(J${recapDataStart}:J${rAllEnd})`, result: allOpenSum.rtsPending },
+      { formula: `SUM(K${recapDataStart}:K${rAllEnd})`, result: allOpenSum.JKT },
+      { formula: `SUM(L${recapDataStart}:L${rAllEnd})`, result: allOpenSum.SBY },
+      { formula: `SUM(M${recapDataStart}:M${rAllEnd})`, result: allOpenSum.total }
+    ], { fill: 'FFE2EFDA', bold: true });
+
+    const writeDetailRow = (r, values, { header = false, invoice = false } = {}) => {
       values.forEach((value, index) => {
-        const cell = ws.getCell(row, 2 + index);
+        const cell = ws.getCell(r, 2 + index);
         const color = header ? 'FFEFEFEF' : invoice && index > 0 ? statusFill[value] : null;
         cell.value = value;
         cell.font = { name: 'Arial', size: 10, bold: header || (!invoice && index === 0) || Boolean(color) };
@@ -1214,8 +1538,8 @@
       });
     };
 
-    ws.columns = [{ width: 4 }, { width: 23 }, ...Array.from({ length: 12 }, () => ({ width: 12 }))];
-    let row = 11;
+    ws.columns = [{ width: 4 }, { width: 23 }, ...Array.from({ length: 12 }, () => ({ width: 13 }))];
+    row += 2;
     const historyBlocks = data.tiktokDailyBlocks.filter((block) => block.slots.some((slot) => slot.available));
     if (historyBlocks.length === 0) {
       writeSectionLabel(row++, 5, 'Belum ada riwayat pengecekan.');
@@ -1241,38 +1565,64 @@
       row++;
     }
 
-    writeSectionLabel(row++, 14, 'Status pesanan saat ekspor', 'FFD9EAD3');
+    writeSectionLabel(row++, 14, 'Detail Pesanan Terbuka Saat Ekspor (Backlog & Pesanan Hari Ini)', 'FFD9EAD3', { bold: true, italic: false });
 
     const statusColumns = [
-      [2, 2, 'Tanggal pesanan'], [3, 4, 'Kelompok'], [5, 6, 'Invoice'],
-      [7, 8, 'Gudang'], [9, 9, 'Tipe'], [10, 11, 'Status'], [12, 14, 'Substatus']
+      [2, 2, 'Tanggal Pesanan'], [3, 4, 'Kelompok'], [5, 6, 'Invoice'],
+      [7, 8, 'Gudang'], [9, 9, 'Tipe'], [10, 11, 'RTS Time'],
+      [12, 12, 'Status RTS'], [13, 14, 'Status / Substatus']
     ];
-    const writeStatusRow = (row, values, isHeader) => {
+    const writeStatusRow = (r, values, isHeader, rtsTimestamp) => {
       statusColumns.forEach(([first, last], i) => {
-        if (first !== last) ws.mergeCells(row, first, row, last);
-        const cell = ws.getCell(row, first);
-        cell.value = values[i];
-        cell.border = THIN_BORDER;
-        if (isHeader) {
-          cell.font = { bold: true };
-          cell.fill = fillSolid('FFEFEFEF');
-        } else if (i === 2) {
-          cell.numFmt = '@';
+        if (first !== last) ws.mergeCells(r, first, r, last);
+        const cell = ws.getCell(r, first);
+        if (!isHeader && i === 5) {
+          if (rtsTimestamp) {
+            cell.value = new Date(rtsTimestamp.epochMs);
+            cell.numFmt = 'dd/mm/yyyy hh:mm:ss';
+            cell.font = { name: 'Arial', size: 10 };
+          } else {
+            cell.value = 'Belum RTS';
+            cell.font = { name: 'Arial', size: 10, italic: true, color: { argb: 'FF7B4E1E' } };
+          }
+          cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        } else if (!isHeader && i === 6) {
+          cell.value = rtsTimestamp ? 'Sudah RTS' : 'Belum RTS';
+          cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: rtsTimestamp ? 'FF245747' : 'FF7B4E1E' } };
+          cell.alignment = { horizontal: 'center', vertical: 'middle' };
+          for (let c = first; c <= last; c++) ws.getCell(r, c).fill = fillSolid(rtsTimestamp ? 'FFE2EFDA' : 'FFFFF2CC');
+        } else {
+          cell.value = values[i];
+          if (isHeader) {
+            cell.font = { name: 'Arial', size: 10, bold: true };
+            cell.alignment = { horizontal: 'center', vertical: 'middle' };
+            for (let c = first; c <= last; c++) ws.getCell(r, c).fill = fillSolid('FFEFEFEF');
+          } else {
+            cell.font = { name: 'Arial', size: 10 };
+            if (i === 0 || i === 4) cell.alignment = { horizontal: 'center', vertical: 'middle' };
+            if (i === 2) cell.numFmt = '@';
+          }
+        }
+        for (let c = first; c <= last; c++) {
+          ws.getCell(r, c).border = THIN_BORDER;
         }
       });
     };
     for (const type of types) {
       writeSectionLabel(row++, 14, type, typeFill[type]);
-      writeStatusRow(row++, statusColumns.map((column) => column[2]), true);
+      writeStatusRow(row++, statusColumns.map((column) => column[2]), true, null);
       const sectionFirstRow = row;
       for (const block of data.tiktokDailyBlocks) {
         for (const order of block.pendingOrders) {
           if (order.deliveryCategory !== type) continue;
+          const statusCombined = order.orderSubstatus
+            ? `${order.orderStatus} · ${order.orderSubstatus}`
+            : order.orderStatus;
           writeStatusRow(row++, [
-            block.dateSlash, block.isReminder ? 'Reminder gudang' : 'Backlog',
+            block.dateSlash, block.groupLabel,
             String(order.orderId), order.warehouseName, order.deliveryCategory,
-            order.orderStatus, order.orderSubstatus || null
-          ], false);
+            null, null, statusCombined
+          ], false, order.rtsTs);
         }
       }
       if (row === sectionFirstRow) writeSectionLabel(row++, 14, 'Belum ada pesanan terbuka yang tercatat.');
@@ -1286,7 +1636,34 @@
       ? data.brandSummaries
       : [{ brand: data.activeBrandLabel, ...data.activeSummary }];
 
-    let nextRow = 1;
+    const writeInfoBanner = (row, text, fill, opts = {}) => {
+      ws.mergeCells(`B${row}:K${row}`);
+      const cell = ws.getCell(`B${row}`);
+      cell.value = text;
+      cell.font = { name: 'Calibri', size: opts.size || 10, bold: Boolean(opts.bold), italic: Boolean(opts.italic) };
+      cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+      ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'].forEach((col) => {
+        ws.getCell(`${col}${row}`).border = THIN_BORDER;
+        if (fill) ws.getCell(`${col}${row}`).fill = fillSolid(fill);
+      });
+    };
+
+    writeInfoBanner(1, `REKAP BACKLOG MARKETPLACE — ${data.activeBrandLabel}`, 'FFD9EAD3', { size: 11, bold: true });
+    writeInfoBanner(
+      2,
+      `Tanggal Hari Ini (WIB): ${data.todayWibFullId}  |  Periode Rekap (H-2 s/d H): ${data.periodLabel}  |  Waktu Data Ekspor: ${data.latestExportLabel} WIB`,
+      'FFF4F6F2'
+    );
+    writeInfoBanner(
+      3,
+      `Penjelasan: H-2 & H-1 = Backlog (pesanan 2 hari ke belakang belum terkirim)  |  H = ${data.isRefToday ? 'Pesanan Hari Ini' : 'Pesanan Hari Acuan'} (${data.refDateSlash})  |  Sudah RTS = sudah ada RTS Time  |  Belum RTS = belum diproses RTS`,
+      'FFFFF9E6'
+    );
+    ws.getRow(1).height = 24;
+    ws.getRow(2).height = 20;
+    ws.getRow(3).height = 24;
+
+    let nextRow = 5;
 
     blocks.forEach((summary) => {
       const brand = summary.brand;
@@ -1294,32 +1671,42 @@
       const hdrRow = topRow + 1;
       const startR = topRow + 2;
       const endR = startR + summary.rows.length - 1;
-      const sumR = endR + 1;
+      const backlogR = endR + 1;
+      const todayR = endR + 2;
+      const sumR = endR + 3;
 
-      ws.mergeCells(`B${topRow}:D${topRow}`);
-      ws.getCell(`B${topRow}`).value = brand;
-      ws.getCell(`B${topRow}`).font = { name: 'Calibri', size: 11, bold: true };
-      ws.getCell(`B${topRow}`).fill = fillSolid('FFFFF2CC');
-      ws.getCell(`B${topRow}`).alignment = { horizontal: 'center', vertical: 'middle' };
-      ['B', 'C', 'D'].forEach((col) => (ws.getCell(`${col}${topRow}`).border = THIN_BORDER));
+      const styleMergedHeader = (range, startAddr, text, fill, cols) => {
+        ws.mergeCells(range);
+        const c = ws.getCell(startAddr);
+        c.value = text;
+        c.font = { name: 'Calibri', size: 11, bold: true };
+        c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        cols.forEach((addr) => {
+          ws.getCell(addr).fill = fillSolid(fill);
+          ws.getCell(addr).border = THIN_BORDER;
+        });
+      };
 
-      ws.mergeCells(`E${topRow}:E${hdrRow}`);
-      ws.getCell(`E${topRow}`).value = 'Grand Total';
-      ws.getCell(`E${topRow}`).font = { name: 'Calibri', size: 11, bold: true };
-      ws.getCell(`E${topRow}`).fill = fillSolid('FFFFF2CC');
-      ws.getCell(`E${topRow}`).alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-      ws.getCell(`E${topRow}`).border = THIN_BORDER;
-      ws.getCell(`E${hdrRow}`).border = THIN_BORDER;
+      styleMergedHeader(`B${topRow}:E${topRow}`, `B${topRow}`, `${brand} — Rekap Gudang`, 'FFFFF2CC', [`B${topRow}`, `C${topRow}`, `D${topRow}`, `E${topRow}`]);
+      styleMergedHeader(`F${topRow}:H${topRow}`, `F${topRow}`, 'Rincian Tipe Pengiriman', 'FFD0E0E3', [`F${topRow}`, `G${topRow}`, `H${topRow}`]);
+      styleMergedHeader(`I${topRow}:J${topRow}`, `I${topRow}`, 'Status RTS', 'FFE2EFDA', [`I${topRow}`, `J${topRow}`]);
+      styleMergedHeader(`K${topRow}:K${hdrRow}`, `K${topRow}`, 'Grand Total', 'FFFFF2CC', [`K${topRow}`, `K${hdrRow}`]);
 
       [
-        { col: 'B', text: 'Date' },
-        { col: 'C', text: `Tiktok ${brand} & Tokopedia ${brand} JKT` },
-        { col: 'D', text: `Tiktok ${brand} & Tokopedia ${brand} SBY` }
+        { col: 'B', text: 'Date', fill: 'FFD9EAD3' },
+        { col: 'C', text: 'Keterangan', fill: 'FFD9EAD3' },
+        { col: 'D', text: `Tiktok ${brand} & Tokopedia ${brand} JKT`, fill: 'FFD9EAD3' },
+        { col: 'E', text: `Tiktok ${brand} & Tokopedia ${brand} SBY`, fill: 'FFD9EAD3' },
+        { col: 'F', text: 'Instant', fill: 'FFD0E0E3' },
+        { col: 'G', text: 'Same Day', fill: 'FFFFF2CC' },
+        { col: 'H', text: 'Reguler', fill: 'FFEFEFEF' },
+        { col: 'I', text: 'Sudah RTS', fill: 'FFE2EFDA' },
+        { col: 'J', text: 'Belum RTS', fill: 'FFFFF2CC' }
       ].forEach((h) => {
         const c = ws.getCell(`${h.col}${hdrRow}`);
         c.value = h.text;
         c.font = { name: 'Calibri', size: 10, bold: true };
-        c.fill = fillSolid('FFD9EAD3');
+        c.fill = fillSolid(h.fill);
         c.border = THIN_BORDER;
         c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
       });
@@ -1327,66 +1714,155 @@
 
       summary.rows.forEach((rObj, idx) => {
         const r = startR + idx;
+        const rowFill = idx === 2 ? 'FFFFF9E6' : null;
+        const writeNumCell = (col, val) => {
+          const c = ws.getCell(`${col}${r}`);
+          c.value = val;
+          c.numFmt = '#,##0;-#,##0;"-"';
+          c.border = THIN_BORDER;
+          c.alignment = { horizontal: 'center' };
+          if (rowFill) c.fill = fillSolid(rowFill);
+        };
+
         const cDate = ws.getCell(`B${r}`);
         cDate.value = rObj.dateSlash;
         cDate.numFmt = '@';
         cDate.border = THIN_BORDER;
         cDate.alignment = { horizontal: 'center' };
+        if (rowFill) cDate.fill = fillSolid(rowFill);
 
-        const cJkt = ws.getCell(`C${r}`);
-        cJkt.value = rObj.JKT;
-        cJkt.numFmt = '#,##0;-#,##0;"-"';
-        cJkt.border = THIN_BORDER;
-        cJkt.alignment = { horizontal: 'center' };
+        const cKet = ws.getCell(`C${r}`);
+        cKet.value = rObj.roleLabel;
+        cKet.border = THIN_BORDER;
+        cKet.alignment = { horizontal: 'left' };
+        if (rowFill) cKet.fill = fillSolid(rowFill);
 
-        const cSby = ws.getCell(`D${r}`);
-        cSby.value = rObj.SBY;
-        cSby.numFmt = '#,##0;-#,##0;"-"';
-        cSby.border = THIN_BORDER;
-        cSby.alignment = { horizontal: 'center' };
+        writeNumCell('D', rObj.JKT);
+        writeNumCell('E', rObj.SBY);
+        writeNumCell('F', rObj.INSTANT);
+        writeNumCell('G', rObj['SAME DAY']);
+        writeNumCell('H', rObj.REGULER);
+        writeNumCell('I', rObj.rtsDone);
+        writeNumCell('J', rObj.rtsPending);
 
-        const cTot = ws.getCell(`E${r}`);
-        cTot.value = { formula: `SUM(C${r}:D${r})`, result: rObj.total };
+        const cTot = ws.getCell(`K${r}`);
+        cTot.value = { formula: `SUM(D${r}:E${r})`, result: rObj.total };
         cTot.numFmt = '#,##0';
+        cTot.font = { bold: true };
         cTot.border = THIN_BORDER;
         cTot.alignment = { horizontal: 'center' };
+        if (rowFill) cTot.fill = fillSolid(rowFill);
       });
 
-      ws.getCell(`B${sumR}`).value = 'Jumlah';
-      ws.getCell(`B${sumR}`).font = { bold: true };
-      ws.getCell(`B${sumR}`).border = THIN_BORDER;
+      const writeSummaryRow = (r, label, note, formulasAndResults, fill, highlightTotalFill) => {
+        const cLabel = ws.getCell(`B${r}`);
+        cLabel.value = label;
+        cLabel.font = { bold: true };
+        cLabel.border = THIN_BORDER;
+        if (fill) cLabel.fill = fillSolid(fill);
 
-      const cSumJkt = ws.getCell(`C${sumR}`);
-      cSumJkt.value = { formula: `SUM(C${startR}:C${endR})`, result: summary.totals.JKT };
-      cSumJkt.numFmt = '#,##0';
-      cSumJkt.font = { bold: true };
-      cSumJkt.border = THIN_BORDER;
-      cSumJkt.alignment = { horizontal: 'center' };
+        const cNote = ws.getCell(`C${r}`);
+        cNote.value = note;
+        cNote.font = { italic: true, size: 10 };
+        cNote.border = THIN_BORDER;
+        if (fill) cNote.fill = fillSolid(fill);
 
-      const cSumSby = ws.getCell(`D${sumR}`);
-      cSumSby.value = { formula: `SUM(D${startR}:D${endR})`, result: summary.totals.SBY };
-      cSumSby.numFmt = '#,##0';
-      cSumSby.font = { bold: true };
-      cSumSby.border = THIN_BORDER;
-      cSumSby.alignment = { horizontal: 'center' };
+        const cols = ['D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'];
+        cols.forEach((col, i) => {
+          const cell = ws.getCell(`${col}${r}`);
+          cell.value = formulasAndResults[i];
+          cell.numFmt = '#,##0';
+          cell.font = { bold: true };
+          cell.border = THIN_BORDER;
+          cell.alignment = { horizontal: 'center' };
+          if (col === 'K' && highlightTotalFill) cell.fill = fillSolid(highlightTotalFill);
+          else if (fill) cell.fill = fillSolid(fill);
+        });
+      };
 
-      const cSumTot = ws.getCell(`E${sumR}`);
-      cSumTot.value = { formula: `SUM(E${startR}:E${endR})`, result: summary.totals.total };
-      cSumTot.numFmt = '#,##0';
-      cSumTot.font = { bold: true };
-      cSumTot.fill = fillSolid('FFF4CCCC');
-      cSumTot.border = THIN_BORDER;
-      cSumTot.alignment = { horizontal: 'center' };
+      const bl = summary.backlogTotals;
+      const cur = summary.currentDayRow;
+      const tot = summary.totals;
+      const blEndR = startR + 1;
+
+      writeSummaryRow(
+        backlogR,
+        'Subtotal Backlog',
+        `H-2 & H-1 (${summary.rows[0].dateSlash} – ${summary.rows[1].dateSlash})`,
+        [
+          { formula: `SUM(D${startR}:D${blEndR})`, result: bl.JKT },
+          { formula: `SUM(E${startR}:E${blEndR})`, result: bl.SBY },
+          { formula: `SUM(F${startR}:F${blEndR})`, result: bl.INSTANT },
+          { formula: `SUM(G${startR}:G${blEndR})`, result: bl['SAME DAY'] },
+          { formula: `SUM(H${startR}:H${blEndR})`, result: bl.REGULER },
+          { formula: `SUM(I${startR}:I${blEndR})`, result: bl.rtsDone },
+          { formula: `SUM(J${startR}:J${blEndR})`, result: bl.rtsPending },
+          { formula: `SUM(K${startR}:K${blEndR})`, result: bl.total }
+        ],
+        'FFF4F6F2',
+        null
+      );
+
+      writeSummaryRow(
+        todayR,
+        data.isRefToday ? 'Pesanan Hari Ini' : 'Pesanan Hari Acuan',
+        `Tanggal H (${cur.dateSlash})`,
+        [
+          { formula: `D${endR}`, result: cur.JKT },
+          { formula: `E${endR}`, result: cur.SBY },
+          { formula: `F${endR}`, result: cur.INSTANT },
+          { formula: `G${endR}`, result: cur['SAME DAY'] },
+          { formula: `H${endR}`, result: cur.REGULER },
+          { formula: `I${endR}`, result: cur.rtsDone },
+          { formula: `J${endR}`, result: cur.rtsPending },
+          { formula: `K${endR}`, result: cur.total }
+        ],
+        'FFFFF9E6',
+        null
+      );
+
+      writeSummaryRow(
+        sumR,
+        'Jumlah',
+        `Grand Total H-2 s/d H (${data.periodLabel})`,
+        [
+          { formula: `SUM(D${startR}:D${endR})`, result: tot.JKT },
+          { formula: `SUM(E${startR}:E${endR})`, result: tot.SBY },
+          { formula: `SUM(F${startR}:F${endR})`, result: tot.INSTANT },
+          { formula: `SUM(G${startR}:G${endR})`, result: tot['SAME DAY'] },
+          { formula: `SUM(H${startR}:H${endR})`, result: tot.REGULER },
+          { formula: `SUM(I${startR}:I${endR})`, result: tot.rtsDone },
+          { formula: `SUM(J${startR}:J${endR})`, result: tot.rtsPending },
+          { formula: `SUM(K${startR}:K${endR})`, result: tot.total }
+        ],
+        'FFEFEFEF',
+        'FFF4CCCC'
+      );
 
       nextRow = sumR + 2;
     });
 
+    if (data.toShipOlderThanH2.length > 0) {
+      writeInfoBanner(
+        nextRow,
+        `Catatan: Ditemukan ${data.toShipOlderThanH2.length} pesanan berstatus "To ship" yang dibuat lebih lama dari H-2 (< ${formatDateSlash(data.checkDates[0])}).`,
+        'FFFFF2CC',
+        { italic: true }
+      );
+    }
+
     ws.columns = [
       { width: 4 },  // A
-      { width: 15 }, // B Date
-      { width: 32 }, // C JKT
-      { width: 32 }, // D SBY
-      { width: 16 }  // E Grand Total
+      { width: 18 }, // B Date / Label
+      { width: 28 }, // C Keterangan
+      { width: 28 }, // D JKT
+      { width: 28 }, // E SBY
+      { width: 12 }, // F Instant
+      { width: 12 }, // G Same Day
+      { width: 12 }, // H Reguler
+      { width: 13 }, // I Sudah RTS
+      { width: 13 }, // J Belum RTS
+      { width: 15 }  // K Grand Total
     ];
   }
 
@@ -1457,36 +1933,60 @@
   function copyNomerPesananTsv() {
     const data = state.computed;
     if (!data) return;
-    const sameDayOrders = data.priorityOrdersByType['SAME DAY'];
-    const instantOrders = data.priorityOrdersByType.INSTANT;
-    const maxLen = Math.max(data.nomerPesananList.length, sameDayOrders.length, instantOrders.length);
+    const instantOrders = data.ordersByType.INSTANT;
+    const sameDayOrders = data.ordersByType['SAME DAY'];
+    const regulerOrders = data.ordersByType.REGULER;
+    const maxLen = Math.max(data.nomerPesananList.length, instantOrders.length, sameDayOrders.length, regulerOrders.length);
     const rows = [
-      [`Tiktok & Tokopedia ${data.activeBrandLabel}`, '', '', '', 'Same Day', '', '', '', '', '', 'Instant', '', '', '', ''],
       [
-        'Invoice', 'Resi', 'Warehouse', 'Date', 'Same Day ID', 'Resi', 'Date', 'Warehouse',
-        'RTS Time (Invoice)', 'RTS Time (Same Day)', 'Instant ID', 'Resi', 'Date', 'Warehouse', 'RTS Time (Instant)'
+        `Tiktok & Tokopedia ${data.activeBrandLabel}`, '', '', '', '', '', '', '',
+        'Instant', '', '', '', '', '', '',
+        'Same Day', '', '', '', '', '', '',
+        'Reguler', '', '', '', '', ''
+      ],
+      [
+        'Invoice', 'Resi', 'Warehouse', 'Tipe Pengiriman', 'Date', 'RTS Time', 'Status RTS', '',
+        'Instant ID', 'Resi', 'Warehouse', 'Date', 'RTS Time (Instant)', 'Status RTS', '',
+        'Same Day ID', 'Resi', 'Warehouse', 'Date', 'RTS Time (Same Day)', 'Status RTS', '',
+        'Reguler ID', 'Resi', 'Warehouse', 'Date', 'RTS Time (Reguler)', 'Status RTS'
       ]
     ];
+    const fmtRtsTime = (ord) => (ord ? (ord.rtsTs?.dateTimeDisplay ?? 'Belum RTS') : '');
+    const fmtRtsStatus = (ord) => (ord ? (ord.rtsTs ? 'Sudah RTS' : 'Belum RTS') : '');
     for (let i = 0; i < maxLen; i++) {
-      const l = data.nomerPesananList[i];
-      const r = sameDayOrders[i];
-      const instant = instantOrders[i];
+      const m = data.nomerPesananList[i];
+      const inst = instantOrders[i];
+      const sd = sameDayOrders[i];
+      const reg = regulerOrders[i];
       rows.push([
-        l ? `'${l.orderId}` : '',
-        l ? (l.trackingId ? `'${l.trackingId}` : '') : '',
-        l ? l.warehouseName : '',
-        l ? l.dateSlash : '',
-        r ? `'${r.orderId}` : '',
-        r ? (r.trackingId ? `'${r.trackingId}` : '') : '',
-        r ? r.dateSlash : '',
-        r ? r.warehouseName : '',
-        l?.rtsTs?.dateTimeDisplay ?? '',
-        r?.rtsTs?.dateTimeDisplay ?? '',
-        instant ? `'${instant.orderId}` : '',
-        instant?.trackingId ? `'${instant.trackingId}` : '',
-        instant?.dateSlash ?? '',
-        instant?.warehouseName ?? '',
-        instant?.rtsTs?.dateTimeDisplay ?? ''
+        m ? `'${m.orderId}` : '',
+        m ? (m.trackingId ? `'${m.trackingId}` : '') : '',
+        m ? m.warehouseName : '',
+        m ? m.deliveryCategory : '',
+        m ? m.dateSlash : '',
+        fmtRtsTime(m),
+        fmtRtsStatus(m),
+        '',
+        inst ? `'${inst.orderId}` : '',
+        inst ? (inst.trackingId ? `'${inst.trackingId}` : '') : '',
+        inst ? inst.warehouseName : '',
+        inst ? inst.dateSlash : '',
+        fmtRtsTime(inst),
+        fmtRtsStatus(inst),
+        '',
+        sd ? `'${sd.orderId}` : '',
+        sd ? (sd.trackingId ? `'${sd.trackingId}` : '') : '',
+        sd ? sd.warehouseName : '',
+        sd ? sd.dateSlash : '',
+        fmtRtsTime(sd),
+        fmtRtsStatus(sd),
+        '',
+        reg ? `'${reg.orderId}` : '',
+        reg ? (reg.trackingId ? `'${reg.trackingId}` : '') : '',
+        reg ? reg.warehouseName : '',
+        reg ? reg.dateSlash : '',
+        fmtRtsTime(reg),
+        fmtRtsStatus(reg)
       ]);
     }
     copyTsvToClipboard(rows, 'Sheet Nomer pesanan');
@@ -1744,21 +2244,39 @@
     }
   }
 
+  function renderTypeBadge(category) {
+    const cls =
+      category === 'INSTANT' ? 'type-instant'
+        : category === 'SAME DAY' ? 'type-sameday'
+          : 'type-reguler';
+    return `<span class="type-badge ${cls}">${escapeHtml(category)}</span>`;
+  }
+
+  function renderRtsStatusBadge(rtsTs) {
+    return rtsTs
+      ? '<span class="rts-badge rts-done">Sudah RTS</span>'
+      : '<span class="rts-badge rts-pending">Belum RTS</span>';
+  }
+
   function renderTabNomerPesanan(container, data) {
     const q = state.searchQuery.trim().toLowerCase();
-    const filteredMain = q
-      ? data.nomerPesananList.filter(
-          (o) =>
-            o.orderId.toLowerCase().includes(q) ||
-            o.trackingId.toLowerCase().includes(q) ||
-            o.warehouseName.toLowerCase().includes(q) ||
-            o.dateSlash.includes(q)
-        )
-      : data.nomerPesananList;
+    const matchOrder = (o) =>
+      !q ||
+      o.orderId.toLowerCase().includes(q) ||
+      o.trackingId.toLowerCase().includes(q) ||
+      o.warehouseName.toLowerCase().includes(q) ||
+      o.deliveryCategory.toLowerCase().includes(q) ||
+      (o.rtsTs ? 'sudah rts' : 'belum rts').includes(q) ||
+      o.dateSlash.includes(q);
+
+    const filteredMain = data.nomerPesananList.filter(matchOrder);
+    const filteredInstant = data.ordersByType.INSTANT.filter(matchOrder);
+    const filteredSameDay = data.ordersByType['SAME DAY'].filter(matchOrder);
+    const filteredReguler = data.ordersByType.REGULER.filter(matchOrder);
 
     const mainRowsHtml =
       filteredMain.length === 0
-        ? `<tr><td colspan="6" class="empty-cell">Tidak ada pesanan "To ship" pada rentang tanggal ini.</td></tr>`
+        ? `<tr><td colspan="8" class="empty-cell">Tidak ada pesanan "To ship" pada rentang tanggal ini.</td></tr>`
         : filteredMain
             .map(
               (o, i) => `
@@ -1767,26 +2285,29 @@
             <td class="mono">${escapeHtml(o.orderId)}</td>
             <td class="mono">${escapeHtml(o.trackingId || '-')}</td>
             <td><span class="wh-badge wh-${o.warehouseRegion.toLowerCase()}">${escapeHtml(o.warehouseName)}</span></td>
+            <td class="text-center">${renderTypeBadge(o.deliveryCategory)}</td>
             <td class="text-center">${escapeHtml(o.dateSlash)}</td>
-            <td class="mono text-center">${escapeHtml(o.rtsTs?.dateTimeDisplay ?? '-')}</td>
+            <td class="mono text-center">${escapeHtml(o.rtsTs?.dateTimeDisplay ?? 'Belum RTS')}</td>
+            <td class="text-center">${renderRtsStatusBadge(o.rtsTs)}</td>
           </tr>`
             )
             .join('');
 
-    function renderPriorityTable(label, orders, columns, headerClass) {
+    function renderCategoryTable(label, orders, stats, columns, headerClass) {
       const rows = orders.map((o) => `
           <tr>
             <td class="mono">${escapeHtml(o.orderId)}</td>
             <td class="mono">${escapeHtml(o.trackingId || '-')}</td>
-            <td class="text-center">${escapeHtml(o.dateSlash)}</td>
             <td>${escapeHtml(o.warehouseName)}</td>
-            <td class="mono text-center">${escapeHtml(o.rtsTs?.dateTimeDisplay ?? '-')}</td>
+            <td class="text-center">${escapeHtml(o.dateSlash)}</td>
+            <td class="mono text-center">${escapeHtml(o.rtsTs?.dateTimeDisplay ?? 'Belum RTS')}</td>
+            <td class="text-center">${renderRtsStatusBadge(o.rtsTs)}</td>
           </tr>`).join('');
 
       return `
         <div class="sheet-box">
           <div class="sheet-box-title ${headerClass}">
-            <span>${label} (${orders.length})</span>
+            <span>${label} (${orders.length}) · Sudah RTS: ${stats.rtsDone} | Belum RTS: ${stats.rtsPending}</span>
             <small>Kolom ${columns}</small>
           </div>
           <div class="table-scroll">
@@ -1795,43 +2316,79 @@
                 <tr class="${headerClass}">
                   <th>${label} ID</th>
                   <th>Resi</th>
-                  <th>Date</th>
                   <th>Warehouse</th>
+                  <th>Date</th>
                   <th>RTS Time</th>
+                  <th>Status RTS</th>
                 </tr>
               </thead>
-              <tbody>${rows || `<tr><td colspan="5" class="empty-cell">Tidak ada pesanan ${label} yang belum dikirim.</td></tr>`}</tbody>
+              <tbody>${rows || `<tr><td colspan="6" class="empty-cell">Tidak ada pesanan ${label} yang belum dikirim.</td></tr>`}</tbody>
             </table>
           </div>
         </div>`;
     }
 
-    const priorities = data.priorityOrdersByType;
-    const instantTable = state.sameDayMode === 'sameday_only'
-      ? ''
-      : renderPriorityTable('Instant', priorities.INSTANT, 'L – P', 'hdr-cyan');
-    const sameDayTable = renderPriorityTable('Same Day', priorities['SAME DAY'], 'F – I, K', 'hdr-yellow');
+    const rts = data.rtsSummary;
+    const showInstant = state.sameDayMode === 'all' || state.sameDayMode === 'instant';
+    const showSameDay = state.sameDayMode === 'all' || state.sameDayMode === 'sameday';
+    const showReguler = state.sameDayMode === 'all' || state.sameDayMode === 'reguler';
+
+    const instantTable = showInstant
+      ? renderCategoryTable('Instant', filteredInstant, rts.byType.INSTANT, 'J – O', 'hdr-cyan')
+      : '';
+    const sameDayTable = showSameDay
+      ? renderCategoryTable('Same Day', filteredSameDay, rts.byType['SAME DAY'], 'Q – V', 'hdr-yellow')
+      : '';
+    const regulerTable = showReguler
+      ? renderCategoryTable('Reguler', filteredReguler, rts.byType.REGULER, 'X – AC', 'hdr-gray')
+      : '';
 
     container.innerHTML = `
       <div class="panel-toolbar">
         <div class="toolbar-left">
-          <span class="sheet-tag">Sheet 1: Nomer pesanan</span>
+          <span class="sheet-tag">Sheet 1 · Nomer pesanan</span>
           <input
             type="search"
             id="searchOrderInput"
             class="search-input"
-            placeholder="Cari Invoice / No Resi / Warehouse..."
+            placeholder="Cari Invoice / Resi / Tipe / RTS..."
             value="${escapeHtml(state.searchQuery)}"
           />
         </div>
         <div class="toolbar-right">
-          <label class="mini-label">Daftar prioritas
+          <label class="mini-label">Tampilan rincian
             <select id="selSameDayMode">
-              <option value="instant_sameday" ${state.sameDayMode === 'instant_sameday' ? 'selected' : ''}>Instant &amp; Same Day</option>
-              <option value="sameday_only" ${state.sameDayMode === 'sameday_only' ? 'selected' : ''}>Hanya Same Day</option>
+              <option value="all" ${state.sameDayMode === 'all' ? 'selected' : ''}>Semua (Instant, Same Day &amp; Reguler)</option>
+              <option value="instant" ${state.sameDayMode === 'instant' ? 'selected' : ''}>Hanya Instant</option>
+              <option value="sameday" ${state.sameDayMode === 'sameday' ? 'selected' : ''}>Hanya Same Day</option>
+              <option value="reguler" ${state.sameDayMode === 'reguler' ? 'selected' : ''}>Hanya Reguler</option>
             </select>
           </label>
           <button type="button" class="btn-secondary" id="btnCopyNomerPesanan">${UI_ICONS.copy}<span>Salin Tabel (TSV)</span></button>
+        </div>
+      </div>
+
+      <div class="rts-summary-grid" aria-label="Ringkasan RTS per tipe pengiriman">
+        <div class="rts-summary-card instant">
+          <div>
+            <div class="rts-summary-title">RTS Instant</div>
+            <div class="rts-summary-sub">Sudah RTS: <strong>${rts.byType.INSTANT.rtsDone}</strong> · Belum RTS: <strong>${rts.byType.INSTANT.rtsPending}</strong></div>
+          </div>
+          <div class="rts-summary-total">${rts.byType.INSTANT.total}</div>
+        </div>
+        <div class="rts-summary-card sameday">
+          <div>
+            <div class="rts-summary-title">RTS Same Day</div>
+            <div class="rts-summary-sub">Sudah RTS: <strong>${rts.byType['SAME DAY'].rtsDone}</strong> · Belum RTS: <strong>${rts.byType['SAME DAY'].rtsPending}</strong></div>
+          </div>
+          <div class="rts-summary-total">${rts.byType['SAME DAY'].total}</div>
+        </div>
+        <div class="rts-summary-card reguler">
+          <div>
+            <div class="rts-summary-title">RTS Reguler</div>
+            <div class="rts-summary-sub">Sudah RTS: <strong>${rts.byType.REGULER.rtsDone}</strong> · Belum RTS: <strong>${rts.byType.REGULER.rtsPending}</strong></div>
+          </div>
+          <div class="rts-summary-total">${rts.byType.REGULER.total}</div>
         </div>
       </div>
 
@@ -1839,7 +2396,7 @@
         <div class="sheet-box">
           <div class="sheet-box-title green-hdr">
             <span>Tiktok &amp; Tokopedia ${escapeHtml(data.activeBrandLabel)} — Semua "To ship" (${filteredMain.length})</span>
-            <small>Kolom B – E, J</small>
+            <small>Sudah RTS: ${rts.rtsDone} | Belum RTS: ${rts.rtsPending} · Kolom B – H</small>
           </div>
           <div class="table-scroll">
             <table class="excel-table">
@@ -1849,8 +2406,10 @@
                   <th>Invoice</th>
                   <th>Resi</th>
                   <th>Warehouse</th>
+                  <th>Tipe</th>
                   <th>Date</th>
                   <th>RTS Time</th>
+                  <th>Status RTS</th>
                 </tr>
               </thead>
               <tbody>${mainRowsHtml}</tbody>
@@ -1861,6 +2420,7 @@
         <div style="display:grid; gap:16px; min-width:0;">
           ${instantTable}
           ${sameDayTable}
+          ${regulerTable}
         </div>
       </div>
     `;
@@ -1897,7 +2457,7 @@
       .map((block) => `
         <th colspan="${block.slots.length}" class="text-center ${block.isReminder ? 'hdr-cyan' : 'hdr-green'}">
           ${escapeHtml(block.dateShort)}
-          <div class="th-sub">${block.isReminder ? 'Reminder gudang' : 'Backlog'}</div>
+          <div class="th-sub">${escapeHtml(block.shortGroupLabel)}</div>
         </th>`)
       .join('');
     const topSlotCols = blocks.map(slotHeaders).join('');
@@ -1907,24 +2467,61 @@
     const pendingCells = blocks
       .map((block) => `<td colspan="${block.slots.length}" class="text-center font-bold">${block.pendingCount ?? ''}</td>`)
       .join('');
+
+    const sumPending = (list) => list.reduce(
+      (acc, blk) => {
+        acc.INSTANT += blk.pendingByType.INSTANT;
+        acc['SAME DAY'] += blk.pendingByType['SAME DAY'];
+        acc.REGULER += blk.pendingByType.REGULER;
+        acc.rtsDone += blk.pendingRts.done;
+        acc.rtsPending += blk.pendingRts.pending;
+        acc.JKT += blk.pendingByWh.JKT;
+        acc.SBY += blk.pendingByWh.SBY;
+        acc.total += blk.pendingOrders.length;
+        return acc;
+      },
+      { INSTANT: 0, 'SAME DAY': 0, REGULER: 0, rtsDone: 0, rtsPending: 0, JKT: 0, SBY: 0, total: 0 }
+    );
+    const blSum = sumPending(blocks.slice(0, 2));
+    const tdSum = sumPending([blocks[2]]);
+    const allSum = sumPending(blocks);
+
+    const detailSummaryRows = blocks
+      .map((blk) => `
+        <tr>
+          <td class="text-center mono">${escapeHtml(blk.dateSlash)}</td>
+          <td>${escapeHtml(blk.groupLabel)}</td>
+          <td class="text-center">${blk.pendingByType.INSTANT || '-'}</td>
+          <td class="text-center">${blk.pendingByType['SAME DAY'] || '-'}</td>
+          <td class="text-center">${blk.pendingByType.REGULER || '-'}</td>
+          <td class="text-center">${blk.pendingRts.done || '-'}</td>
+          <td class="text-center">${blk.pendingRts.pending || '-'}</td>
+          <td class="text-center">${blk.pendingByWh.JKT || '-'}</td>
+          <td class="text-center">${blk.pendingByWh.SBY || '-'}</td>
+          <td class="text-center font-bold">${blk.pendingOrders.length}</td>
+        </tr>`)
+      .join('');
+
     const pendingGroups = types.map((type) => {
       const rows = blocks.flatMap((block) => block.pendingOrders
         .filter((order) => order.deliveryCategory === type)
         .map((order) => `
           <tr>
-            <td>${escapeHtml(block.dateSlash)}</td>
-            <td>${block.isReminder ? 'Reminder gudang' : 'Backlog'}</td>
+            <td class="mono text-center">${escapeHtml(block.dateSlash)}</td>
+            <td>${escapeHtml(block.groupLabel)}</td>
             <td class="mono">${escapeHtml(order.orderId)}</td>
             <td>${escapeHtml(order.warehouseName)}</td>
-            <td>${escapeHtml(order.deliveryCategory)}</td>
+            <td class="text-center">${renderTypeBadge(order.deliveryCategory)}</td>
+            <td class="mono text-center">${escapeHtml(order.rtsTs?.dateTimeDisplay ?? 'Belum RTS')}</td>
+            <td class="text-center">${renderRtsStatusBadge(order.rtsTs)}</td>
             <td>${escapeHtml(order.orderStatus)}</td>
-            <td>${escapeHtml(order.orderSubstatus)}</td>
+            <td>${escapeHtml(order.orderSubstatus || '-')}</td>
           </tr>`))
         .join('');
       return `
         <tbody>
-          <tr><th scope="rowgroup" colspan="7" class="${typeHeadingClass[type]}">${type}</th></tr>
-          ${rows || '<tr><td colspan="7" class="empty-cell">Belum ada pesanan terbuka yang tercatat.</td></tr>'}
+          <tr><th scope="rowgroup" colspan="9" class="${typeHeadingClass[type]}">${type}</th></tr>
+          ${rows || '<tr><td colspan="9" class="empty-cell">Belum ada pesanan terbuka yang tercatat.</td></tr>'}
         </tbody>`;
     })
       .join('');
@@ -1985,14 +2582,13 @@
       })
       .join('');
     const cutoffLabel = data.tiktokCutoffLabel
-      ? `Batas data checkpoint ${escapeHtml(data.tiktokCutoffLabel)} WIB.`
-      : 'Waktu ekspor belum diketahui.';
+      ? `${escapeHtml(data.tiktokCutoffLabel)} WIB`
+      : 'Belum diketahui';
 
     container.innerHTML = `
       <div class="panel-toolbar">
         <div class="toolbar-left">
           <span class="sheet-tag">Sheet 2 · BACK LOG TIKTOK</span>
-          <span class="hint-text">${cutoffLabel} Jam yang belum tercakup data dibiarkan kosong.</span>
           <span class="hint-text">${TIKTOK_TOMORROW_REMINDER}</span>
         </div>
         <div class="toolbar-right">
@@ -2004,10 +2600,25 @@
         </div>
       </div>
 
+      <div class="info-explain-box">
+        <div class="info-explain-row">
+          <span>Brand: <strong>${escapeHtml(data.activeBrandLabel)}</strong></span>
+          <span>Tanggal Hari Ini (WIB): <strong>${escapeHtml(data.todayWibFullId)}</strong></span>
+          <span>Update File: <strong>${escapeHtml(data.latestExportLabel)} WIB</strong></span>
+          <span>Batas Checkpoint: <strong>${cutoffLabel}</strong></span>
+        </div>
+        <div class="info-explain-row">
+          <span><strong>Backlog (H-2 &amp; H-1):</strong> ${escapeHtml(blocks[0].dateSlash)} &amp; ${escapeHtml(blocks[1].dateSlash)} (<strong>${blSum.total}</strong> pesanan terbuka · Instant ${blSum.INSTANT}, Same Day ${blSum['SAME DAY']}, Reguler ${blSum.REGULER} · Sudah RTS ${blSum.rtsDone} / Belum RTS ${blSum.rtsPending})</span>
+        </div>
+        <div class="info-explain-row">
+          <span><strong>Pesanan Hari Ini (Reminder):</strong> ${escapeHtml(blocks[2].dateSlash)} (<strong>${tdSum.total}</strong> pesanan terbuka · Instant ${tdSum.INSTANT}, Same Day ${tdSum['SAME DAY']}, Reguler ${tdSum.REGULER} · Sudah RTS ${tdSum.rtsDone} / Belum RTS ${tdSum.rtsPending}) · <strong>Reminder Besok:</strong> ${escapeHtml(blocks[3].dateSlash)}</span>
+        </div>
+      </div>
+
       <div class="sheet-box" style="margin-bottom: 18px;">
         <div class="sheet-box-title green-hdr">
           <span>Ringkasan Multi-Hari BACK LOG TIKTOK (${escapeHtml(blocks[0].dateShort)} – ${escapeHtml(blocks[blocks.length - 1].dateShort)})</span>
-          <small>Jam pengecekan WIB</small>
+          <small>Jam pengecekan WIB · termasuk carryover belum terkirim</small>
         </div>
         <div class="table-scroll">
           <table class="excel-table">
@@ -2027,18 +2638,85 @@
       </div>
 
       <div class="sheet-box" style="margin-bottom: 18px;">
-        <div class="sheet-box-title green-hdr">
-          <span>Status pesanan saat ekspor</span>
+        <div class="sheet-box-title yellow-hdr">
+          <span>Detail Backlog, Pesanan Hari Ini &amp; Status RTS per Tanggal (WIB)</span>
+          <small>Rincian pesanan terbuka saat ekspor</small>
         </div>
         <div class="table-scroll">
           <table class="excel-table">
             <thead>
               <tr class="hdr-gray">
-                <th>Tanggal</th>
-                <th>Kategori</th>
+                <th class="text-center">Tanggal</th>
+                <th>Kelompok / Keterangan</th>
+                <th class="text-center hdr-cyan">Instant</th>
+                <th class="text-center hdr-yellow">Same Day</th>
+                <th class="text-center">Reguler</th>
+                <th class="text-center hdr-green">Sudah RTS</th>
+                <th class="text-center hdr-yellow">Belum RTS</th>
+                <th class="text-center">JKT</th>
+                <th class="text-center">SBY</th>
+                <th class="text-center hdr-green">Total Terbuka</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${detailSummaryRows}
+              <tr class="subtotal-row">
+                <td class="text-center">Subtotal</td>
+                <td>Total Backlog (${escapeHtml(blocks[0].dateShort)} &amp; ${escapeHtml(blocks[1].dateShort)})</td>
+                <td class="text-center">${blSum.INSTANT}</td>
+                <td class="text-center">${blSum['SAME DAY']}</td>
+                <td class="text-center">${blSum.REGULER}</td>
+                <td class="text-center">${blSum.rtsDone}</td>
+                <td class="text-center">${blSum.rtsPending}</td>
+                <td class="text-center">${blSum.JKT}</td>
+                <td class="text-center">${blSum.SBY}</td>
+                <td class="text-center">${blSum.total}</td>
+              </tr>
+              <tr class="subtotal-row">
+                <td class="text-center">Hari Ini</td>
+                <td>Total Pesanan Hari Ini (${escapeHtml(blocks[2].dateSlash)})</td>
+                <td class="text-center">${tdSum.INSTANT}</td>
+                <td class="text-center">${tdSum['SAME DAY']}</td>
+                <td class="text-center">${tdSum.REGULER}</td>
+                <td class="text-center">${tdSum.rtsDone}</td>
+                <td class="text-center">${tdSum.rtsPending}</td>
+                <td class="text-center">${tdSum.JKT}</td>
+                <td class="text-center">${tdSum.SBY}</td>
+                <td class="text-center">${tdSum.total}</td>
+              </tr>
+              <tr class="sum-row">
+                <td class="text-center font-bold">Grand Total</td>
+                <td class="font-bold">Total Semua Pesanan Terbuka (H-2 s/d H+1)</td>
+                <td class="text-center font-bold">${allSum.INSTANT}</td>
+                <td class="text-center font-bold">${allSum['SAME DAY']}</td>
+                <td class="text-center font-bold">${allSum.REGULER}</td>
+                <td class="text-center font-bold">${allSum.rtsDone}</td>
+                <td class="text-center font-bold">${allSum.rtsPending}</td>
+                <td class="text-center font-bold">${allSum.JKT}</td>
+                <td class="text-center font-bold">${allSum.SBY}</td>
+                <td class="text-center font-bold cell-grand-total">${allSum.total}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="sheet-box" style="margin-bottom: 18px;">
+        <div class="sheet-box-title green-hdr">
+          <span>Detail Pesanan Terbuka Saat Ekspor (Backlog &amp; Pesanan Hari Ini)</span>
+          <small>Lengkap dengan RTS Time &amp; Status RTS</small>
+        </div>
+        <div class="table-scroll">
+          <table class="excel-table">
+            <thead>
+              <tr class="hdr-gray">
+                <th class="text-center">Tanggal</th>
+                <th>Kelompok</th>
                 <th>Invoice</th>
                 <th>Gudang</th>
-                <th>Tipe</th>
+                <th class="text-center">Tipe</th>
+                <th class="text-center">RTS Time</th>
+                <th class="text-center">Status RTS</th>
                 <th>Status</th>
                 <th>Substatus</th>
               </tr>
@@ -2074,13 +2752,22 @@
     const blocksHtml = blocks
       .map((summary) => {
         const brand = summary.brand;
+        const bl = summary.backlogTotals;
+        const cur = summary.currentDayRow;
+        const tot = summary.totals;
         const rowsHtml = summary.rows
           .map(
             (r) => `
         <tr>
-          <td class="text-center">${escapeHtml(r.dateSlash)}</td>
+          <td class="text-center mono">${escapeHtml(r.dateSlash)}</td>
+          <td>${escapeHtml(r.roleLabel)}</td>
           <td class="text-center">${r.JKT === 0 ? '-' : r.JKT}</td>
           <td class="text-center">${r.SBY === 0 ? '-' : r.SBY}</td>
+          <td class="text-center">${r.INSTANT === 0 ? '-' : r.INSTANT}</td>
+          <td class="text-center">${r['SAME DAY'] === 0 ? '-' : r['SAME DAY']}</td>
+          <td class="text-center">${r.REGULER === 0 ? '-' : r.REGULER}</td>
+          <td class="text-center">${r.rtsDone === 0 ? '-' : r.rtsDone}</td>
+          <td class="text-center">${r.rtsPending === 0 ? '-' : r.rtsPending}</td>
           <td class="text-center font-bold">${r.total}</td>
         </tr>`
           )
@@ -2089,29 +2776,67 @@
         return `
       <div class="sheet-box">
         <div class="sheet-box-title yellow-hdr">
-          <span>${escapeHtml(brand)} — Rekap Backlog H-2 s/d Tanggal Acuan</span>
+          <span>${escapeHtml(brand)} — Rekap Backlog H-2 s/d ${data.isRefToday ? 'Hari Ini' : 'Tanggal Acuan'}</span>
           <small>Rumus SUM otomatis 3 baris (H-2 s/d H)</small>
         </div>
         <div class="table-scroll">
           <table class="excel-table">
             <thead>
               <tr>
-                <th colspan="3" class="hdr-yellow text-center">${escapeHtml(brand)}</th>
+                <th colspan="4" class="hdr-yellow text-center">${escapeHtml(brand)} — Rekap Gudang</th>
+                <th colspan="3" class="hdr-cyan text-center">Rincian Tipe Pengiriman</th>
+                <th colspan="2" class="hdr-green text-center">Status RTS</th>
                 <th rowspan="2" class="hdr-yellow text-center">Grand Total</th>
               </tr>
               <tr>
                 <th class="hdr-green text-center">Date</th>
+                <th class="hdr-green text-center">Keterangan</th>
                 <th class="hdr-green text-center">Tiktok ${escapeHtml(brand)} &amp; Tokopedia ${escapeHtml(brand)} JKT</th>
                 <th class="hdr-green text-center">Tiktok ${escapeHtml(brand)} &amp; Tokopedia ${escapeHtml(brand)} SBY</th>
+                <th class="hdr-cyan text-center">Instant</th>
+                <th class="hdr-yellow text-center">Same Day</th>
+                <th class="hdr-gray text-center">Reguler</th>
+                <th class="hdr-green text-center">Sudah RTS</th>
+                <th class="hdr-yellow text-center">Belum RTS</th>
               </tr>
             </thead>
             <tbody>
               ${rowsHtml}
+              <tr class="subtotal-row">
+                <td class="text-center">Subtotal Backlog</td>
+                <td>H-2 &amp; H-1 (${escapeHtml(summary.rows[0].dateSlash)} – ${escapeHtml(summary.rows[1].dateSlash)})</td>
+                <td class="text-center">${bl.JKT}</td>
+                <td class="text-center">${bl.SBY}</td>
+                <td class="text-center">${bl.INSTANT}</td>
+                <td class="text-center">${bl['SAME DAY']}</td>
+                <td class="text-center">${bl.REGULER}</td>
+                <td class="text-center">${bl.rtsDone}</td>
+                <td class="text-center">${bl.rtsPending}</td>
+                <td class="text-center">${bl.total}</td>
+              </tr>
+              <tr class="subtotal-row">
+                <td class="text-center">${data.isRefToday ? 'Pesanan Hari Ini' : 'Pesanan Hari Acuan'}</td>
+                <td>Tanggal H (${escapeHtml(cur.dateSlash)})</td>
+                <td class="text-center">${cur.JKT}</td>
+                <td class="text-center">${cur.SBY}</td>
+                <td class="text-center">${cur.INSTANT}</td>
+                <td class="text-center">${cur['SAME DAY']}</td>
+                <td class="text-center">${cur.REGULER}</td>
+                <td class="text-center">${cur.rtsDone}</td>
+                <td class="text-center">${cur.rtsPending}</td>
+                <td class="text-center">${cur.total}</td>
+              </tr>
               <tr class="sum-row">
-                <td class="font-bold">Jumlah</td>
-                <td class="text-center font-bold">${summary.totals.JKT}</td>
-                <td class="text-center font-bold">${summary.totals.SBY}</td>
-                <td class="text-center font-bold cell-grand-total">${summary.totals.total}</td>
+                <td class="text-center font-bold">Jumlah</td>
+                <td class="font-bold">Grand Total H-2 s/d H</td>
+                <td class="text-center font-bold">${tot.JKT}</td>
+                <td class="text-center font-bold">${tot.SBY}</td>
+                <td class="text-center font-bold">${tot.INSTANT}</td>
+                <td class="text-center font-bold">${tot['SAME DAY']}</td>
+                <td class="text-center font-bold">${tot.REGULER}</td>
+                <td class="text-center font-bold">${tot.rtsDone}</td>
+                <td class="text-center font-bold">${tot.rtsPending}</td>
+                <td class="text-center font-bold cell-grand-total">${tot.total}</td>
               </tr>
             </tbody>
           </table>
@@ -2124,10 +2849,22 @@
       <div class="panel-toolbar">
         <div class="toolbar-left">
           <span class="sheet-tag">Sheet 3 · Backlog</span>
-          <span class="hint-text">Rekap per tanggal H-2, H-1, dan H berdasarkan Gudang JKT &amp; SBY sesuai nama brand.</span>
+          <span class="hint-text">Rekap per tanggal H-2, H-1 (Backlog), dan H (${data.isRefToday ? 'Pesanan Hari Ini' : 'Tanggal Acuan'}) sesuai nama brand.</span>
         </div>
         <div class="toolbar-right">
           <button type="button" class="btn-secondary" id="btnDownloadEnesisReference">${UI_ICONS.download}<span>Unduh Excel (3 Sheet)</span></button>
+        </div>
+      </div>
+
+      <div class="info-explain-box">
+        <div class="info-explain-row">
+          <span>Brand: <strong>${escapeHtml(data.activeBrandLabel)}</strong></span>
+          <span>Tanggal Hari Ini (WIB): <strong>${escapeHtml(data.todayWibFullId)}</strong></span>
+          <span>Periode Rekap: <strong>${escapeHtml(data.periodLabel)}</strong></span>
+          <span>Update File: <strong>${escapeHtml(data.latestExportLabel)} WIB</strong></span>
+        </div>
+        <div class="info-explain-row">
+          <span><strong>Backlog (H-2 &amp; H-1):</strong> pesanan 2 hari ke belakang yang masih perlu dikirim · <strong>${data.isRefToday ? 'Pesanan Hari Ini' : 'Pesanan Hari Acuan'} (H):</strong> pesanan tanggal ${escapeHtml(data.refDateSlash)} · <strong>Sudah RTS / Belum RTS:</strong> status kelengkapan RTS Time per pesanan.</span>
         </div>
       </div>
 
