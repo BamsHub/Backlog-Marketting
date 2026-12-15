@@ -350,7 +350,7 @@ code {
 .date-ctrl-row, .export-group { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .export-group { flex-wrap: wrap; gap: 12px; }
 
-.date-input, .format-select, .search-input, .mini-label select, .inline-num-input {
+.date-input, .format-select, .search-input, .mini-label select, .brand-input {
   min-width: 0;
   max-width: 100%;
   border: 1px solid var(--strong-line);
@@ -359,6 +359,10 @@ code {
   color: var(--ink);
   background: var(--surface);
   font-size: 13px;
+}
+
+.brand-input {
+  width: 158px;
 }
 
 .btn-download {
@@ -556,7 +560,7 @@ code {
 .status-done { background: var(--sage); color: #245747; font-weight: 650; }
 .sum-row > td, .sum-row > th { background: var(--quiet); }
 .sum-row > .cell-grand-total { background: var(--sage); color: #245747; font-size: 14px; }
-.inline-num-input { width: 72px; text-align: center; }
+.recap-blocks-stack { display: grid; gap: 16px; max-width: 860px; }
 
 .toast {
   position: fixed;

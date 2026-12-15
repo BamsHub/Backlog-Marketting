@@ -1,11 +1,11 @@
 /**
- * Aplikasi Pemroses Backlog Order TikTok & Tokopedia (Enesis)
+ * Aplikasi Pemroses Backlog Order TikTok & Tokopedia (Multi-Brand)
  * - Membaca 1 atau banyak file export Excel/CSV TikTok Seller Center (template OrderSKUList)
  * - Mengecek otomatis 2 hari ke belakang s/d tanggal acuan (H-2, H-1, H)
  * - Menghasilkan:
  *   1. Sheet "Nomer pesanan" (semua pesanan, daftar Instant dan Same Day, serta RTS Time)
  *   2. Sheet "BACK LOG TIKTOK" (jam 8:00, 11:00, 16:00 dan riwayat invoice per tipe pengiriman)
- *   3. Sheet "Backlog" (Rekap JKT & SBY per tanggal H-2, H-1, H + Grand Total)
+ *   3. Sheet "Backlog" (Rekap JKT & SBY per brand dan tanggal H-2, H-1, H + Grand Total)
  */
 
 (function () {
@@ -24,24 +24,121 @@
   const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
   const TIKTOK_TOMORROW_REMINDER = 'Besok, cek ulang pesanan hari ini jika masih belum dikirim.';
 
+  const DEFAULT_BRAND_NAME = 'Marketplace';
+  const BRAND_SUGGESTIONS = [
+    'Enesis', 'Royal Canin', 'P&G', 'Kispray', 'Plossa',
+    'Inaba', 'Ranjani', 'Unilever', 'Nestle', 'Wardah', 'Kao', 'Kalbe'
+  ];
+  const KNOWN_BRAND_RULES = [
+    {
+      name: 'Royal Canin',
+      filenameRe: /royal[\s_-]*canin/i,
+      productRe: /\broyal[\s_-]*canin\b|\brc\s+(?:kitten|adult|persian|hairball|urinary|mini|medium|maxi|poodle|shih|mother|indoor|sterilised|renal|gastro|recovery|sensible|exigent)\b/i
+    },
+    {
+      name: 'P&G',
+      filenameRe: /(?:^|[\s_\-[(\/])p\s*&\s*g(?:$|[\s_\-\])\/])|\bprocter\b|\bp[\s_-]?n[\s_-]?g\b/i,
+      productRe: /\bp\s*&\s*g\b|\bprocter\b|\bpantene\b|\bhead\s*&\s*shoulders\b|\bdowny\b|\bpampers\b|\bgillette\b|\boral[\s-]*b\b|\bolay\b|\brejoice\b|\bvicks\b|\bherbal\s*essences\b|\bambi\s*pur\b|\bneurobion\b|\bsangobion\b|\bfebreze\b|\bwhisper\b/i
+    },
+    {
+      name: 'Kispray',
+      filenameRe: /\bkispray\b/i,
+      productRe: null
+    },
+    {
+      name: 'Plossa',
+      filenameRe: /\bplossa\b/i,
+      productRe: null
+    },
+    {
+      name: 'Enesis',
+      filenameRe: /\benesis\b/i,
+      productRe: /\benesis\b|\bkispray\b|\bplossa\b|\bforce\s*magic\b|\badem\s*sari\b|\bsoffell\b|\bantis\b|\bvegeta\b|\bamunizer\b|\bscrubber\b|\btesori\b/i
+    },
+    {
+      name: 'Inaba',
+      filenameRe: /\binaba\b|\bciao\b/i,
+      productRe: /\binaba\b|\bciao\b|\bchuru\b/i
+    },
+    {
+      name: 'Ranjani',
+      filenameRe: /\branjani\b|\byouka\b/i,
+      productRe: /\branjani\b|\byouka\b/i
+    },
+    {
+      name: 'Whiskas',
+      filenameRe: /\bwhiskas\b/i,
+      productRe: /\bwhiskas\b/i
+    },
+    {
+      name: 'Pedigree',
+      filenameRe: /\bpedigree\b/i,
+      productRe: /\bpedigree\b/i
+    },
+    {
+      name: 'Me-O',
+      filenameRe: /\bme[\s-]*o\b/i,
+      productRe: /\bme[\s-]*o\b/i
+    },
+    {
+      name: 'Unilever',
+      filenameRe: /\bunilever\b/i,
+      productRe: /\bunilever\b|\blifebuoy\b|\bsunsilk\b|\bdove\b|\bpepsodent\b|\brexona\b|\bclear\b|\bvaseline\b|\bsunlight\b|\brinso\b|\broyco\b|\bbango\b|\bpond'?s\b/i
+    },
+    {
+      name: 'Nestle',
+      filenameRe: /\bnestl[eé]\b/i,
+      productRe: /\bnestl[eé]\b|\bmilo\b|\bnescafe\b|\bdancow\b|\bbear\s*brand\b|\bkitkat\b|\blactogrow\b|\bcerelac\b/i
+    },
+    {
+      name: "L'Oreal",
+      filenameRe: /l['’]?or[eé]al/i,
+      productRe: /\bl['’]?or[eé]al\b/i
+    },
+    {
+      name: 'Garnier',
+      filenameRe: /\bgarnier\b/i,
+      productRe: /\bgarnier\b/i
+    },
+    {
+      name: 'Maybelline',
+      filenameRe: /\bmaybelline\b/i,
+      productRe: /\bmaybelline\b/i
+    },
+    {
+      name: 'Wardah',
+      filenameRe: /\bwardah\b/i,
+      productRe: /\bwardah\b/i
+    },
+    {
+      name: 'Nivea',
+      filenameRe: /\bnivea\b/i,
+      productRe: /\bnivea\b/i
+    },
+    {
+      name: 'Kao',
+      filenameRe: /\bkao\b|\bbi[oò]re\b|\blaurier\b|\bmerries\b/i,
+      productRe: /\bbi[oò]re\b|\blaurier\b|\bmerries\b|\battack\b|\bmagiclean\b/i
+    },
+    {
+      name: 'Kalbe',
+      filenameRe: /\bkalbe\b/i,
+      productRe: /\bkalbe\b|\bmorinaga\b|\bchil[\s-]*kid\b|\bdiabetasol\b|\bentrasol\b|\bblackmores\b|\bhydro\s*coco\b/i
+    }
+  ];
+
   // Application State
   const state = {
     files: [], // { id, name, brand, rowCount, uniqueOrders, exportTs, exportLabel, ordersMap, fileSignature }
     refDateKey: '', // 'YYYY-MM-DD'
     autoRefDate: true,
-    activeTab: 'nomer-pesanan', // 'nomer-pesanan' | 'backlog-tiktok' | 'rekap-backlog' | 'detail-order'
-    brandFilter: 'ALL', // 'ALL' | 'Enesis' | 'Kispray' | 'Plossa'
+    activeTab: 'nomer-pesanan', // 'nomer-pesanan' | 'backlog-tiktok' | 'rekap-backlog'
+    brandFilter: 'ALL',
     sameDayMode: 'instant_sameday', // 'instant_sameday' | 'sameday_only'
     includeInterSlotDone: false, // Tampilkan juga Instant/SameDay yang masuk & selesai di sela jam checkpoint
     includeOlderThanH2: false, // Ikutsertakan order To ship yang lebih lama dari H-2 pada Nomer pesanan
     exportFormat: '3sheet', // '3sheet' (Nomer pesanan + BACK LOG TIKTOK + Backlog) | '2sheet' (Nomer pesanan + BACK LOG TIKTOK) | 'enesis_orig' (Backlog + Nomer pesanan)
     searchQuery: '',
-    manualInputs: {
-      lazadaEnesisSBY: new Map(), // dateKey -> jumlah pesanan
-      showKisprayBlock: false,
-      showPlossaBlock: false,
-      shopeePlossaJKT: ['', '', '']
-    },
     computed: null
   };
 
@@ -172,11 +269,102 @@
     return null;
   }
 
+  function normalizeBrandName(raw) {
+    return String(raw || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function cleanStoreOrBrandText(raw) {
+    const cleaned = normalizeBrandName(raw)
+      .replace(/\b(?:official\s*(?:store|shop|mall)?|flagship\s*store|indonesia|id)\b/gi, ' ')
+      .replace(/[\-|–—]+$/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return cleaned;
+  }
+
   function detectBrandFromFilename(filename) {
-    const low = String(filename).toLowerCase();
-    if (low.includes('kispray')) return 'Kispray';
-    if (low.includes('plossa')) return 'Plossa';
-    return 'Enesis';
+    const base = String(filename || '').replace(/\.[^.]+$/, '');
+    for (const rule of KNOWN_BRAND_RULES) {
+      if (rule.filenameRe && rule.filenameRe.test(base)) {
+        return rule.name;
+      }
+    }
+    // Jika nama file bukan nama generik export Seller Center, ambil nama brand kustom dari nama file
+    const stripped = base
+      .replace(/\b\d{4}[\-_]\d{2}[\-_]\d{2}(?:[\-_\s]+\d{2}[_\-:]\d{2}(?:[_\-:]\d{2})?)?\b/g, ' ')
+      .replace(/\b\d{1,2}[\s\-_]*(?:jan(?:uari)?|feb(?:ruari)?|mar(?:et)?|apr(?:il)?|mei|jun(?:i)?|jul(?:i)?|agu(?:stus)?|sep(?:tember)?|okt(?:ober)?|nov(?:ember)?|des(?:ember)?)[\s\-_]*(?:\d{2,4})?\b/gi, ' ')
+      .replace(/\b(?:all\s*orders?|semua\s*pesanan|to\s*ship|perlu\s*dikirim|orderskulist|backlog|marketplace|tiktok|tokopedia|shop|export|orders?|pesanan|data|rekap|copy|final|revisi|synthetic|test)\b/gi, ' ')
+      .replace(/\(\s*\d+\s*\)/g, ' ')
+      .replace(/[_\-]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (stripped && /[a-zA-Z]/.test(stripped) && stripped.length >= 2 && stripped.length <= 40) {
+      return stripped;
+    }
+    return '';
+  }
+
+  function detectBrandFromProducts(productSamples, explicitBrands) {
+    // Prioritas 1: Kolom Brand / Nama Toko eksplisit di file jika tersedia
+    if (explicitBrands && explicitBrands.size > 0) {
+      let bestName = '';
+      let bestCount = 0;
+      for (const [rawName, count] of explicitBrands.entries()) {
+        if (count > bestCount) {
+          bestCount = count;
+          bestName = rawName;
+        }
+      }
+      if (bestName) {
+        for (const rule of KNOWN_BRAND_RULES) {
+          if ((rule.filenameRe && rule.filenameRe.test(bestName)) || (rule.productRe && rule.productRe.test(bestName))) {
+            return rule.name;
+          }
+        }
+        const cleaned = cleanStoreOrBrandText(bestName);
+        if (cleaned) return cleaned;
+      }
+    }
+
+    // Prioritas 2: Voting dari Product Name / Seller SKU
+    if (productSamples && productSamples.length > 0) {
+      const votes = new Map();
+      for (const text of productSamples) {
+        for (const rule of KNOWN_BRAND_RULES) {
+          if (rule.productRe && rule.productRe.test(text)) {
+            votes.set(rule.name, (votes.get(rule.name) || 0) + 1);
+            break;
+          }
+        }
+      }
+      let winner = '';
+      let winnerVotes = 0;
+      for (const [brandName, count] of votes.entries()) {
+        if (count > winnerVotes) {
+          winnerVotes = count;
+          winner = brandName;
+        }
+      }
+      if (winner) return winner;
+    }
+
+    return '';
+  }
+
+  function detectBrandForFile(filename, productSamples, explicitBrands) {
+    return (
+      detectBrandFromFilename(filename) ||
+      detectBrandFromProducts(productSamples, explicitBrands) ||
+      DEFAULT_BRAND_NAME
+    );
+  }
+
+  function formatBrandListLabel(brandNames) {
+    const clean = brandNames.map(normalizeBrandName).filter(Boolean);
+    if (clean.length === 0) return DEFAULT_BRAND_NAME;
+    if (clean.length === 1) return clean[0];
+    if (clean.length === 2) return `${clean[0]} & ${clean[1]}`;
+    return clean.join(', ');
   }
 
   // ==================== BUSINESS CLASSIFIERS ====================
@@ -336,12 +524,15 @@
       shippingProvider: pickCol(headerMap, ['shipping provider name', 'jasa kirim', 'kurir']),
       productName: pickCol(headerMap, ['product name', 'nama produk']),
       sellerSku: pickCol(headerMap, ['seller sku', 'sku penjual']),
+      brandCol: pickCol(headerMap, ['brand', 'merek', 'nama brand', 'shop name', 'store name', 'nama toko', 'seller name']),
       quantity: pickCol(headerMap, ['quantity', 'jumlah']),
       orderChannel: pickCol(headerMap, ['order channel', 'kanal pesanan']),
       tokopediaInvoice: pickCol(headerMap, ['tokopedia invoice number'])
     };
 
     const ordersMap = new Map();
+    const productSamples = [];
+    const explicitBrands = new Map();
     let rawDataRows = 0;
     let maxObservedTs = null;
 
@@ -388,8 +579,16 @@
       const shippingProvider = cols.shippingProvider >= 0 ? getCellString(sheet, r, cols.shippingProvider) : '';
       const productName = cols.productName >= 0 ? getCellString(sheet, r, cols.productName) : '';
       const sellerSku = cols.sellerSku >= 0 ? getCellString(sheet, r, cols.sellerSku) : '';
+      const rawBrandVal = cols.brandCol >= 0 ? normalizeBrandName(getCellString(sheet, r, cols.brandCol)) : '';
       const qtyVal = cols.quantity >= 0 ? parseInt(getCellString(sheet, r, cols.quantity), 10) || 1 : 1;
       const orderChannel = cols.orderChannel >= 0 ? getCellString(sheet, r, cols.orderChannel) : '';
+
+      if (rawBrandVal && rawBrandVal !== '-') {
+        explicitBrands.set(rawBrandVal, (explicitBrands.get(rawBrandVal) || 0) + 1);
+      }
+      if (productName || sellerSku) {
+        productSamples.push(`${productName} ${sellerSku}`);
+      }
 
       if (!ordersMap.has(orderId)) {
         ordersMap.set(orderId, {
@@ -449,7 +648,7 @@
     }
 
     const exportTs = extractExportTimestampFromFilename(filename) ?? maxObservedTs;
-    const brand = brandOverride || detectBrandFromFilename(filename);
+    const brand = normalizeBrandName(brandOverride) || detectBrandForFile(filename, productSamples, explicitBrands);
 
     return {
       id: 'f_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
@@ -474,11 +673,16 @@
       return ta - tb;
     });
 
-    const byBrand = {
-      Enesis: new Map(),
-      Kispray: new Map(),
-      Plossa: new Map()
-    };
+    const brandOrder = [];
+    for (const f of state.files) {
+      const b = normalizeBrandName(f.brand) || DEFAULT_BRAND_NAME;
+      if (!brandOrder.includes(b)) brandOrder.push(b);
+    }
+
+    const byBrand = new Map();
+    for (const b of brandOrder) {
+      byBrand.set(b, new Map());
+    }
     const allOrders = new Map();
     let latestExportTs = null;
     let maxOrderDateKey = '';
@@ -487,9 +691,11 @@
       if (f.exportTs && (!latestExportTs || f.exportTs.epochMs > latestExportTs.epochMs)) {
         latestExportTs = f.exportTs;
       }
-      const brandMap = byBrand[f.brand] || byBrand.Enesis;
+      const brandName = normalizeBrandName(f.brand) || DEFAULT_BRAND_NAME;
+      if (!byBrand.has(brandName)) byBrand.set(brandName, new Map());
+      const brandMap = byBrand.get(brandName);
       for (const [oid, ord] of f.ordersMap.entries()) {
-        const tagged = { ...ord, brand: f.brand, sourceFile: f.name };
+        const tagged = { ...ord, brand: brandName, sourceFile: f.name };
         brandMap.set(oid, tagged);
         allOrders.set(oid, tagged);
         if (!maxOrderDateKey || ord.dateKey > maxOrderDateKey) {
@@ -498,14 +704,14 @@
       }
     }
 
-    return { byBrand, allOrders, latestExportTs, maxOrderDateKey };
+    return { byBrand, brandOrder, allOrders, latestExportTs, maxOrderDateKey };
   }
 
   /**
    * Evaluasi apakah order sedang berstatus "To ship" (backlog) pada suatu titik waktu T (epochMs)
    */
   function wasOrderBacklogAtTime(ord, slotEpochMs) {
-    const entryTs = ord.paidTs || ord.rtsTs;
+    const entryTs = ord.paidTs || ord.rtsTs || ((ord.isToShip || ord.shippedTs) ? ord.createdTs : null);
     if (!entryTs) return false;
     if (entryTs.epochMs > slotEpochMs) return false;
 
@@ -527,9 +733,10 @@
     const latestByBrand = new Map();
     for (const file of files) {
       const ts = file.exportTs;
-      if (!ts || (state.brandFilter !== 'ALL' && file.brand !== state.brandFilter)) continue;
-      const previous = latestByBrand.get(file.brand);
-      if (!previous || ts.epochMs > previous.epochMs) latestByBrand.set(file.brand, ts);
+      const brandName = normalizeBrandName(file.brand) || DEFAULT_BRAND_NAME;
+      if (!ts || (state.brandFilter !== 'ALL' && brandName !== state.brandFilter)) continue;
+      const previous = latestByBrand.get(brandName);
+      if (!previous || ts.epochMs > previous.epochMs) latestByBrand.set(brandName, ts);
     }
     // Semua brand yang digabung harus punya data untuk jam checkpoint yang sama.
     return [...latestByBrand.values()].sort((a, b) => a.epochMs - b.epochMs)[0];
@@ -537,9 +744,17 @@
 
   function buildTiktokDailyBlocks(orders, nowWibMs, cutoffMs) {
     const todayKey = new Date(nowWibMs).toISOString().slice(0, 10);
+    const validOrders = orders
+      .filter((order) => order.createdTs.epochMs <= nowWibMs)
+      .sort((a, b) => a.createdTs.epochMs - b.createdTs.epochMs);
+
+    const earliestOrderMs = validOrders.reduce(
+      (first, order) => Math.min(first, order.createdTs.epochMs),
+      Infinity
+    );
+
     const ordersByDate = new Map();
-    for (const order of orders) {
-      if (order.createdTs.epochMs > nowWibMs) continue;
+    for (const order of validOrders) {
       const dayOrders = ordersByDate.get(order.dateKey) ?? [];
       dayOrders.push(order);
       ordersByDate.set(order.dateKey, dayOrders);
@@ -550,13 +765,9 @@
       const dateShort = formatDateShortId(dateKey);
       const isReminder = offset >= 0;
       const dayOrders = ordersByDate.get(dateKey) ?? [];
-      const firstCreatedMs = dayOrders.reduce(
-        (first, order) => Math.min(first, order.createdTs.epochMs),
-        Infinity
-      );
       const slots = CHECKPOINT_HOURS.map((hour) => {
         const slotMs = checkpointEpochMs(dateKey, hour);
-        return { label: hour + ':00', slotMs, available: slotMs <= cutoffMs && firstCreatedMs <= slotMs };
+        return { label: hour + ':00', slotMs, available: slotMs <= cutoffMs && earliestOrderMs <= slotMs };
       });
 
       const counts = {
@@ -565,10 +776,9 @@
         REGULER: slots.map((slot) => slot.available ? 0 : null)
       };
       const invoiceTrackerRows = [];
-      dayOrders.sort((a, b) => a.createdTs.epochMs - b.createdTs.epochMs);
       const pendingOrders = dayOrders.filter((order) => order.isToShip && !order.shippedTs && !order.cancelledTs);
 
-      for (const order of dayOrders) {
+      for (const order of validOrders) {
         const awaiting = slots.map((slot) => slot.available && wasOrderBacklogAtTime(order, slot.slotMs));
         awaiting.forEach((open, i) => {
           if (open) counts[order.deliveryCategory][i]++;
@@ -576,7 +786,8 @@
 
         if (order.deliveryCategory === 'REGULER') continue;
         const wasAwaiting = awaiting.some(Boolean);
-        if (!wasAwaiting && !(state.includeInterSlotDone && order.shippedTs)) continue;
+        const shippedOnThisDay = Boolean(order.shippedTs && order.shippedTs.dateKey === dateKey);
+        if (!wasAwaiting && !(state.includeInterSlotDone && shippedOnThisDay)) continue;
 
         const shippedAt = order.shippedTs?.epochMs ?? Infinity;
         const cancelledAt = order.cancelledTs?.epochMs ?? Infinity;
@@ -589,7 +800,8 @@
             observedOpen = true;
             return 'on process';
           }
-          const canShowInterSlotDone = state.includeInterSlotDone && !wasAwaiting && shippedAt < cancelledAt;
+          const canShowInterSlotDone =
+            state.includeInterSlotDone && !wasAwaiting && shippedOnThisDay && shippedAt < cancelledAt;
           if (!reportedEnd && (observedOpen || canShowInterSlotDone) && endedAt <= slot.slotMs) {
             reportedEnd = true;
             return cancelledAt <= shippedAt ? 'dibatalkan' : 'done';
@@ -629,7 +841,7 @@
       return null;
     }
 
-    const { byBrand, allOrders, latestExportTs, maxOrderDateKey } = mergeAllOrders();
+    const { byBrand, brandOrder, allOrders, latestExportTs, maxOrderDateKey } = mergeAllOrders();
 
     if ((state.autoRefDate || !state.refDateKey) && maxOrderDateKey) {
       state.refDateKey = maxOrderDateKey;
@@ -649,7 +861,9 @@
     const activeOrdersIter =
       state.brandFilter === 'ALL'
         ? Array.from(allOrders.values())
-        : Array.from((byBrand[state.brandFilter] || new Map()).values());
+        : Array.from((byBrand.get(state.brandFilter) || new Map()).values());
+    const activeBrandLabel =
+      state.brandFilter === 'ALL' ? formatBrandListLabel(brandOrder) : state.brandFilter;
 
     // Cek order "To ship" di rentang [H-2 .. H] dan yang lebih lama dari H-2
     const toShipInWindow = [];
@@ -729,9 +943,18 @@
     }
 
     const activeSummary = buildBrandSummary(activeOrdersIter);
-    const enesisSummary = buildBrandSummary(Array.from(byBrand.Enesis.values()));
-    const kispraySummary = buildBrandSummary(Array.from(byBrand.Kispray.values()));
-    const plossaSummary = buildBrandSummary(Array.from(byBrand.Plossa.values()));
+    const brandSummaries = brandOrder.map((brand) => {
+      const summary = buildBrandSummary(Array.from((byBrand.get(brand) || new Map()).values()));
+      return { brand, ...summary };
+    });
+
+    const warehouseNames = Array.from(
+      new Set(
+        (nomerPesananList.length > 0 ? nomerPesananList : activeOrdersIter)
+          .map((o) => o.warehouseName)
+          .filter((name) => name && name !== '-')
+      )
+    );
 
     const tiktokSnapshot = getTiktokSnapshot(state.files);
     // Stempel waktu dalam file menggunakan jam WIB yang direpresentasikan sebagai UTC.
@@ -747,17 +970,15 @@
       checkDates,
       periodLabel: `${formatDateSlash(checkDates[0])} s/d ${formatDateSlash(checkDates[2])} (H-2 s/d H)`,
       latestExportLabel: latestExportTs ? latestExportTs.dateTimeDisplay : '-',
+      activeBrandLabel,
+      warehouseSummaryLabel: warehouseNames.length > 0 ? warehouseNames.slice(0, 3).join(' · ') : 'Gudang JKT & SBY',
       totalUniqueAllStatuses: activeOrdersIter.length,
       nomerPesananList,
       priorityOrdersByType,
       toShipInWindow,
       toShipOlderThanH2,
       activeSummary,
-      enesisSummary,
-      kispraySummary,
-      plossaSummary,
-      hasKisprayData: byBrand.Kispray.size > 0,
-      hasPlossaData: byBrand.Plossa.size > 0,
+      brandSummaries,
       tiktokCutoffLabel: cutoffIso ? `${formatDateSlash(cutoffIso.slice(0, 10))} ${cutoffIso.slice(11, 19)}` : '',
       tiktokDailyBlocks
     };
@@ -782,10 +1003,7 @@
     const ws = wb.addWorksheet('Nomer pesanan');
     ws.views = [{ state: 'frozen', ySplit: 2 }];
 
-    const brandTitle =
-      state.brandFilter === 'ALL'
-        ? 'Tiktok & Tokopedia Enesis'
-        : `Tiktok & Tokopedia ${state.brandFilter}`;
+    const brandTitle = `Tiktok & Tokopedia ${data.activeBrandLabel}`;
 
     ws.getCell('B1').value = brandTitle;
     ws.getCell('B1').font = { name: 'Calibri', size: 11, bold: true };
@@ -966,11 +1184,11 @@
     ws.getCell('B7').value = 'Sisa saat ekspor';
     ws.getCell('B7').font = { bold: true };
     ws.getCell('B7').border = THIN_BORDER;
-    ws.mergeCells('B8:M8');
+    ws.mergeCells('B8:N8');
     ws.getCell('B8').value = data.tiktokCutoffLabel
       ? `Batas data checkpoint ${data.tiktokCutoffLabel} WIB`
       : 'Belum ada waktu ekspor untuk memverifikasi checkpoint';
-    ws.mergeCells('B9:M9');
+    ws.mergeCells('B9:N9');
     ws.getCell('B9').value = TIKTOK_TOMORROW_REMINDER;
 
     const typeFill = { INSTANT: 'FFD0E0E3', 'SAME DAY': 'FFFFF2CC', REGULER: 'FFEFEFEF' };
@@ -996,7 +1214,7 @@
       });
     };
 
-    ws.columns = [{ width: 4 }, { width: 23 }, ...Array.from({ length: 11 }, () => ({ width: 12 }))];
+    ws.columns = [{ width: 4 }, { width: 23 }, ...Array.from({ length: 12 }, () => ({ width: 12 }))];
     let row = 11;
     const historyBlocks = data.tiktokDailyBlocks.filter((block) => block.slots.some((slot) => slot.available));
     if (historyBlocks.length === 0) {
@@ -1023,11 +1241,11 @@
       row++;
     }
 
-    writeSectionLabel(row++, 13, 'Status pesanan saat ekspor', 'FFD9EAD3');
+    writeSectionLabel(row++, 14, 'Status pesanan saat ekspor', 'FFD9EAD3');
 
     const statusColumns = [
       [2, 2, 'Tanggal pesanan'], [3, 4, 'Kelompok'], [5, 6, 'Invoice'],
-      [7, 8, 'Gudang'], [9, 9, 'Tipe'], [10, 11, 'Status'], [12, 13, 'Substatus']
+      [7, 8, 'Gudang'], [9, 9, 'Tipe'], [10, 11, 'Status'], [12, 14, 'Substatus']
     ];
     const writeStatusRow = (row, values, isHeader) => {
       statusColumns.forEach(([first, last], i) => {
@@ -1044,7 +1262,7 @@
       });
     };
     for (const type of types) {
-      writeSectionLabel(row++, 13, type, typeFill[type]);
+      writeSectionLabel(row++, 14, type, typeFill[type]);
       writeStatusRow(row++, statusColumns.map((column) => column[2]), true);
       const sectionFirstRow = row;
       for (const block of data.tiktokDailyBlocks) {
@@ -1057,264 +1275,118 @@
           ], false);
         }
       }
-      if (row === sectionFirstRow) writeSectionLabel(row++, 13, 'Belum ada pesanan terbuka yang tercatat.');
+      if (row === sectionFirstRow) writeSectionLabel(row++, 14, 'Belum ada pesanan terbuka yang tercatat.');
       row++;
     }
   }
 
-  function getEnesisRecap(data) {
-    const rows = data.enesisSummary.rows.map((row) => {
-      const lazada = state.manualInputs.lazadaEnesisSBY.get(row.dateKey);
-      return { ...row, lazada, total: row.total + (lazada ?? 0) };
-    });
-    const lazadaTotal = rows.reduce((sum, row) => sum + (row.lazada ?? 0), 0);
-    return { rows, lazadaTotal, grandTotal: data.enesisSummary.totals.total + lazadaTotal };
-  }
-
   function buildSheetRekapBacklog(wb, data) {
     const ws = wb.addWorksheet('Backlog');
+    const blocks = data.brandSummaries.length > 0
+      ? data.brandSummaries
+      : [{ brand: data.activeBrandLabel, ...data.activeSummary }];
 
-    // ===== BLOK 1: ENESIS (B1:F6) sesuai Backlog Enesis 10 Desember 2026.xlsx =====
-    ws.mergeCells('B1:D1');
-    ws.getCell('B1').value = 'Enesis';
-    ws.getCell('B1').font = { name: 'Calibri', size: 11, bold: true };
-    ws.getCell('B1').fill = fillSolid('FFFFF2CC');
-    ws.getCell('B1').alignment = { horizontal: 'center', vertical: 'middle' };
-    ['B1', 'C1', 'D1'].forEach((a) => (ws.getCell(a).border = THIN_BORDER));
+    let nextRow = 1;
 
-    ws.mergeCells('F1:F2');
-    ws.getCell('F1').value = 'grand Total';
-    ws.getCell('F1').font = { name: 'Calibri', size: 11, bold: true };
-    ws.getCell('F1').fill = fillSolid('FFFFF2CC');
-    ws.getCell('F1').alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-    ws.getCell('F1').border = THIN_BORDER;
-    ws.getCell('F2').border = THIN_BORDER;
+    blocks.forEach((summary) => {
+      const brand = summary.brand;
+      const topRow = nextRow;
+      const hdrRow = topRow + 1;
+      const startR = topRow + 2;
+      const endR = startR + summary.rows.length - 1;
+      const sumR = endR + 1;
 
-    const hdrsEnesis = [
-      { cell: 'B2', text: 'Date', fill: 'FFD9EAD3' },
-      { cell: 'C2', text: 'Tiktok Enesis & Tokopedia Enesis JKT', fill: 'FFD9EAD3' },
-      { cell: 'D2', text: 'Tiktok Enesis & Tokopedia Enesis SBY', fill: 'FFD9EAD3' },
-      { cell: 'E2', text: 'lazada Enesis SBY', fill: 'FFD0E0E3' }
-    ];
-    hdrsEnesis.forEach((h) => {
-      const c = ws.getCell(h.cell);
-      c.value = h.text;
-      c.font = { name: 'Calibri', size: 10, bold: true };
-      c.fill = fillSolid(h.fill);
-      c.border = THIN_BORDER;
-      c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-    });
-    ws.getRow(2).height = 30;
+      ws.mergeCells(`B${topRow}:D${topRow}`);
+      ws.getCell(`B${topRow}`).value = brand;
+      ws.getCell(`B${topRow}`).font = { name: 'Calibri', size: 11, bold: true };
+      ws.getCell(`B${topRow}`).fill = fillSolid('FFFFF2CC');
+      ws.getCell(`B${topRow}`).alignment = { horizontal: 'center', vertical: 'middle' };
+      ['B', 'C', 'D'].forEach((col) => (ws.getCell(`${col}${topRow}`).border = THIN_BORDER));
 
-    const recap = getEnesisRecap(data);
-    recap.rows.forEach((rObj, i) => {
-      const r = 3 + i;
-      const cDate = ws.getCell(`B${r}`);
-      cDate.value = rObj.dateSlash;
-      cDate.numFmt = '@';
-      cDate.border = THIN_BORDER;
-      cDate.alignment = { horizontal: 'center' };
+      ws.mergeCells(`E${topRow}:E${hdrRow}`);
+      ws.getCell(`E${topRow}`).value = 'Grand Total';
+      ws.getCell(`E${topRow}`).font = { name: 'Calibri', size: 11, bold: true };
+      ws.getCell(`E${topRow}`).fill = fillSolid('FFFFF2CC');
+      ws.getCell(`E${topRow}`).alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      ws.getCell(`E${topRow}`).border = THIN_BORDER;
+      ws.getCell(`E${hdrRow}`).border = THIN_BORDER;
 
-      const cJkt = ws.getCell(`C${r}`);
-      cJkt.value = rObj.JKT === 0 ? '-' : rObj.JKT;
-      cJkt.border = THIN_BORDER;
-      cJkt.alignment = { horizontal: 'center' };
-
-      const cSby = ws.getCell(`D${r}`);
-      cSby.value = rObj.SBY === 0 ? '-' : rObj.SBY;
-      cSby.border = THIN_BORDER;
-      cSby.alignment = { horizontal: 'center' };
-
-      const cLaz = ws.getCell(`E${r}`);
-      cLaz.value = rObj.lazada ?? '';
-      cLaz.border = THIN_BORDER;
-      cLaz.alignment = { horizontal: 'center' };
-
-      const cTot = ws.getCell(`F${r}`);
-      cTot.value = { formula: `SUM(C${r}:E${r})`, result: rObj.total };
-      cTot.border = THIN_BORDER;
-      cTot.alignment = { horizontal: 'center' };
-    });
-
-    // Baris 6: Jumlah (Memperbaiki rumus =SUM(C3:C5) penuh 3 hari H-2 s/d H!)
-    ws.getCell('B6').value = 'Jumlah';
-    ws.getCell('B6').font = { bold: true };
-    ws.getCell('B6').border = THIN_BORDER;
-
-    ws.getCell('C6').value = { formula: 'SUM(C3:C5)', result: data.enesisSummary.totals.JKT };
-    ws.getCell('C6').font = { bold: true };
-    ws.getCell('C6').border = THIN_BORDER;
-    ws.getCell('C6').alignment = { horizontal: 'center' };
-
-    ws.getCell('D6').value = { formula: 'SUM(D3:D5)', result: data.enesisSummary.totals.SBY };
-    ws.getCell('D6').font = { bold: true };
-    ws.getCell('D6').border = THIN_BORDER;
-    ws.getCell('D6').alignment = { horizontal: 'center' };
-
-    ws.getCell('E6').value = { formula: 'SUM(E3:E5)', result: recap.lazadaTotal };
-    ws.getCell('E6').font = { bold: true };
-    ws.getCell('E6').border = THIN_BORDER;
-    ws.getCell('E6').alignment = { horizontal: 'center' };
-
-    ws.getCell('F6').value = { formula: 'SUM(F3:F5)', result: recap.grandTotal };
-    ws.getCell('F6').font = { bold: true };
-    ws.getCell('F6').fill = fillSolid('FFF4CCCC');
-    ws.getCell('F6').border = THIN_BORDER;
-    ws.getCell('F6').alignment = { horizontal: 'center' };
-
-    let nextRow = 8;
-
-    // ===== BLOK OPSIONAL 2: KISPRAY (jika file Kispray diupload atau diaktifkan) =====
-    if (data.hasKisprayData || state.manualInputs.showKisprayBlock) {
-      ws.mergeCells(`B${nextRow}:D${nextRow}`);
-      ws.getCell(`B${nextRow}`).value = 'Kispray';
-      ws.getCell(`B${nextRow}`).font = { bold: true };
-      ws.getCell(`B${nextRow}`).fill = fillSolid('FFFFF2CC');
-      ws.getCell(`B${nextRow}`).alignment = { horizontal: 'center' };
-      ['B', 'C', 'D'].forEach((col) => (ws.getCell(`${col}${nextRow}`).border = THIN_BORDER));
-
-      ws.mergeCells(`F${nextRow}:F${nextRow + 1}`);
-      ws.getCell(`F${nextRow}`).value = 'grand Total';
-      ws.getCell(`F${nextRow}`).font = { bold: true };
-      ws.getCell(`F${nextRow}`).fill = fillSolid('FFFFF2CC');
-      ws.getCell(`F${nextRow}`).alignment = { horizontal: 'center', vertical: 'middle' };
-      ws.getCell(`F${nextRow}`).border = THIN_BORDER;
-      ws.getCell(`F${nextRow + 1}`).border = THIN_BORDER;
-
-      const hr = nextRow + 1;
       [
-        { c: 'B', t: 'Date' },
-        { c: 'C', t: 'Tiktok Enesis & Tokopedia Kispray JKT' },
-        { c: 'D', t: 'Tiktok Enesis & Tokopedia Kispray SBY' }
-      ].forEach((x) => {
-        const cell = ws.getCell(`${x.c}${hr}`);
-        cell.value = x.t;
-        cell.font = { size: 10, bold: true };
-        cell.fill = fillSolid('FFD9EAD3');
-        cell.border = THIN_BORDER;
-        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        { col: 'B', text: 'Date' },
+        { col: 'C', text: `Tiktok ${brand} & Tokopedia ${brand} JKT` },
+        { col: 'D', text: `Tiktok ${brand} & Tokopedia ${brand} SBY` }
+      ].forEach((h) => {
+        const c = ws.getCell(`${h.col}${hdrRow}`);
+        c.value = h.text;
+        c.font = { name: 'Calibri', size: 10, bold: true };
+        c.fill = fillSolid('FFD9EAD3');
+        c.border = THIN_BORDER;
+        c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
       });
+      ws.getRow(hdrRow).height = 30;
 
-      const startR = nextRow + 2;
-      data.kispraySummary.rows.forEach((rObj, idx) => {
+      summary.rows.forEach((rObj, idx) => {
         const r = startR + idx;
-        ws.getCell(`B${r}`).value = rObj.dateSlash;
-        ws.getCell(`B${r}`).border = THIN_BORDER;
-        ws.getCell(`B${r}`).alignment = { horizontal: 'center' };
-        ws.getCell(`C${r}`).value = rObj.JKT === 0 ? '-' : rObj.JKT;
-        ws.getCell(`C${r}`).border = THIN_BORDER;
-        ws.getCell(`C${r}`).alignment = { horizontal: 'center' };
-        ws.getCell(`D${r}`).value = rObj.SBY === 0 ? '-' : rObj.SBY;
-        ws.getCell(`D${r}`).border = THIN_BORDER;
-        ws.getCell(`D${r}`).alignment = { horizontal: 'center' };
-        ws.getCell(`F${r}`).value = { formula: `SUM(C${r}:D${r})`, result: rObj.total };
-        ws.getCell(`F${r}`).border = THIN_BORDER;
-        ws.getCell(`F${r}`).alignment = { horizontal: 'center' };
+        const cDate = ws.getCell(`B${r}`);
+        cDate.value = rObj.dateSlash;
+        cDate.numFmt = '@';
+        cDate.border = THIN_BORDER;
+        cDate.alignment = { horizontal: 'center' };
+
+        const cJkt = ws.getCell(`C${r}`);
+        cJkt.value = rObj.JKT;
+        cJkt.numFmt = '#,##0;-#,##0;"-"';
+        cJkt.border = THIN_BORDER;
+        cJkt.alignment = { horizontal: 'center' };
+
+        const cSby = ws.getCell(`D${r}`);
+        cSby.value = rObj.SBY;
+        cSby.numFmt = '#,##0;-#,##0;"-"';
+        cSby.border = THIN_BORDER;
+        cSby.alignment = { horizontal: 'center' };
+
+        const cTot = ws.getCell(`E${r}`);
+        cTot.value = { formula: `SUM(C${r}:D${r})`, result: rObj.total };
+        cTot.numFmt = '#,##0';
+        cTot.border = THIN_BORDER;
+        cTot.alignment = { horizontal: 'center' };
       });
 
-      const sumR = startR + 3;
       ws.getCell(`B${sumR}`).value = 'Jumlah';
       ws.getCell(`B${sumR}`).font = { bold: true };
       ws.getCell(`B${sumR}`).border = THIN_BORDER;
-      ws.getCell(`C${sumR}`).value = { formula: `SUM(C${startR}:C${sumR - 1})`, result: data.kispraySummary.totals.JKT };
-      ws.getCell(`C${sumR}`).font = { bold: true };
-      ws.getCell(`C${sumR}`).border = THIN_BORDER;
-      ws.getCell(`C${sumR}`).alignment = { horizontal: 'center' };
-      ws.getCell(`D${sumR}`).value = { formula: `SUM(D${startR}:D${sumR - 1})`, result: data.kispraySummary.totals.SBY };
-      ws.getCell(`D${sumR}`).font = { bold: true };
-      ws.getCell(`D${sumR}`).border = THIN_BORDER;
-      ws.getCell(`D${sumR}`).alignment = { horizontal: 'center' };
-      ws.getCell(`F${sumR}`).value = { formula: `SUM(F${startR}:F${sumR - 1})`, result: data.kispraySummary.totals.total };
-      ws.getCell(`F${sumR}`).font = { bold: true };
-      ws.getCell(`F${sumR}`).fill = fillSolid('FFF4CCCC');
-      ws.getCell(`F${sumR}`).border = THIN_BORDER;
-      ws.getCell(`F${sumR}`).alignment = { horizontal: 'center' };
+
+      const cSumJkt = ws.getCell(`C${sumR}`);
+      cSumJkt.value = { formula: `SUM(C${startR}:C${endR})`, result: summary.totals.JKT };
+      cSumJkt.numFmt = '#,##0';
+      cSumJkt.font = { bold: true };
+      cSumJkt.border = THIN_BORDER;
+      cSumJkt.alignment = { horizontal: 'center' };
+
+      const cSumSby = ws.getCell(`D${sumR}`);
+      cSumSby.value = { formula: `SUM(D${startR}:D${endR})`, result: summary.totals.SBY };
+      cSumSby.numFmt = '#,##0';
+      cSumSby.font = { bold: true };
+      cSumSby.border = THIN_BORDER;
+      cSumSby.alignment = { horizontal: 'center' };
+
+      const cSumTot = ws.getCell(`E${sumR}`);
+      cSumTot.value = { formula: `SUM(E${startR}:E${endR})`, result: summary.totals.total };
+      cSumTot.numFmt = '#,##0';
+      cSumTot.font = { bold: true };
+      cSumTot.fill = fillSolid('FFF4CCCC');
+      cSumTot.border = THIN_BORDER;
+      cSumTot.alignment = { horizontal: 'center' };
 
       nextRow = sumR + 2;
-    }
-
-    // ===== BLOK OPSIONAL 3: PLOSSA =====
-    if (data.hasPlossaData || state.manualInputs.showPlossaBlock) {
-      ws.mergeCells(`B${nextRow}:D${nextRow}`);
-      ws.getCell(`B${nextRow}`).value = 'Plossa';
-      ws.getCell(`B${nextRow}`).font = { bold: true };
-      ws.getCell(`B${nextRow}`).fill = fillSolid('FFFFF2CC');
-      ws.getCell(`B${nextRow}`).alignment = { horizontal: 'center' };
-      ['B', 'C', 'D'].forEach((col) => (ws.getCell(`${col}${nextRow}`).border = THIN_BORDER));
-
-      ws.mergeCells(`F${nextRow}:F${nextRow + 1}`);
-      ws.getCell(`F${nextRow}`).value = 'grand Total';
-      ws.getCell(`F${nextRow}`).font = { bold: true };
-      ws.getCell(`F${nextRow}`).fill = fillSolid('FFFFF2CC');
-      ws.getCell(`F${nextRow}`).alignment = { horizontal: 'center', vertical: 'middle' };
-      ws.getCell(`F${nextRow}`).border = THIN_BORDER;
-      ws.getCell(`F${nextRow + 1}`).border = THIN_BORDER;
-
-      const hr = nextRow + 1;
-      [
-        { c: 'B', t: 'Date', f: 'FFD9EAD3' },
-        { c: 'C', t: 'Shopee Plossa JKT', f: 'FFFF9900' },
-        { c: 'D', t: 'Tiktok Enesis & Tokopedia Plossa JKT', f: 'FFD9EAD3' }
-      ].forEach((x) => {
-        const cell = ws.getCell(`${x.c}${hr}`);
-        cell.value = x.t;
-        cell.font = { size: 10, bold: true };
-        cell.fill = fillSolid(x.f);
-        cell.border = THIN_BORDER;
-        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-      });
-
-      const startR = nextRow + 2;
-      let shopeeSum = 0;
-      data.plossaSummary.rows.forEach((rObj, idx) => {
-        const r = startR + idx;
-        const shpRaw = state.manualInputs.shopeePlossaJKT[idx];
-        const shpNum = shpRaw !== '' && !isNaN(Number(shpRaw)) ? Number(shpRaw) : 0;
-        shopeeSum += shpNum;
-
-        ws.getCell(`B${r}`).value = rObj.dateSlash;
-        ws.getCell(`B${r}`).border = THIN_BORDER;
-        ws.getCell(`B${r}`).alignment = { horizontal: 'center' };
-        ws.getCell(`C${r}`).value = shpRaw === '' ? '' : shpNum;
-        ws.getCell(`C${r}`).border = THIN_BORDER;
-        ws.getCell(`C${r}`).alignment = { horizontal: 'center' };
-        ws.getCell(`D${r}`).value = rObj.JKT === 0 ? '-' : rObj.JKT;
-        ws.getCell(`D${r}`).border = THIN_BORDER;
-        ws.getCell(`D${r}`).alignment = { horizontal: 'center' };
-        ws.getCell(`F${r}`).value = { formula: `SUM(C${r}:D${r})`, result: shpNum + rObj.JKT };
-        ws.getCell(`F${r}`).border = THIN_BORDER;
-        ws.getCell(`F${r}`).alignment = { horizontal: 'center' };
-      });
-
-      const sumR = startR + 3;
-      ws.getCell(`B${sumR}`).value = 'Jumlah';
-      ws.getCell(`B${sumR}`).font = { bold: true };
-      ws.getCell(`B${sumR}`).border = THIN_BORDER;
-      ws.getCell(`C${sumR}`).value = { formula: `SUM(C${startR}:C${sumR - 1})`, result: shopeeSum };
-      ws.getCell(`C${sumR}`).font = { bold: true };
-      ws.getCell(`C${sumR}`).border = THIN_BORDER;
-      ws.getCell(`C${sumR}`).alignment = { horizontal: 'center' };
-      ws.getCell(`D${sumR}`).value = { formula: `SUM(D${startR}:D${sumR - 1})`, result: data.plossaSummary.totals.JKT };
-      ws.getCell(`D${sumR}`).font = { bold: true };
-      ws.getCell(`D${sumR}`).border = THIN_BORDER;
-      ws.getCell(`D${sumR}`).alignment = { horizontal: 'center' };
-      ws.getCell(`F${sumR}`).value = {
-        formula: `SUM(F${startR}:F${sumR - 1})`,
-        result: shopeeSum + data.plossaSummary.totals.JKT
-      };
-      ws.getCell(`F${sumR}`).font = { bold: true };
-      ws.getCell(`F${sumR}`).fill = fillSolid('FFF4CCCC');
-      ws.getCell(`F${sumR}`).border = THIN_BORDER;
-      ws.getCell(`F${sumR}`).alignment = { horizontal: 'center' };
-    }
+    });
 
     ws.columns = [
       { width: 4 },  // A
       { width: 15 }, // B Date
-      { width: 28 }, // C JKT
-      { width: 28 }, // D SBY
-      { width: 20 }, // E Lazada
-      { width: 15 }  // F grand Total
+      { width: 32 }, // C JKT
+      { width: 32 }, // D SBY
+      { width: 16 }  // E Grand Total
     ];
   }
 
@@ -1389,7 +1461,7 @@
     const instantOrders = data.priorityOrdersByType.INSTANT;
     const maxLen = Math.max(data.nomerPesananList.length, sameDayOrders.length, instantOrders.length);
     const rows = [
-      ['Tiktok & Tokopedia Enesis', '', '', '', 'Same Day', '', '', '', '', '', 'Instant', '', '', '', ''],
+      [`Tiktok & Tokopedia ${data.activeBrandLabel}`, '', '', '', 'Same Day', '', '', '', '', '', 'Instant', '', '', '', ''],
       [
         'Invoice', 'Resi', 'Warehouse', 'Date', 'Same Day ID', 'Resi', 'Date', 'Warehouse',
         'RTS Time (Invoice)', 'RTS Time (Same Day)', 'Instant ID', 'Resi', 'Date', 'Warehouse', 'RTS Time (Instant)'
@@ -1483,6 +1555,15 @@
       return;
     }
 
+    const suggestionSet = new Set(BRAND_SUGGESTIONS);
+    state.files.forEach((f) => {
+      const b = normalizeBrandName(f.brand);
+      if (b) suggestionSet.add(b);
+    });
+    const datalistOptions = Array.from(suggestionSet)
+      .map((b) => `<option value="${escapeHtml(b)}"></option>`)
+      .join('');
+
     const itemsHtml = state.files
       .map(
         (f) => `
@@ -1500,11 +1581,15 @@
         </div>
         <div class="file-chip-actions">
           <label class="mini-label">Brand:
-            <select class="brand-select" data-file-id="${f.id}">
-              <option value="Enesis" ${f.brand === 'Enesis' ? 'selected' : ''}>Enesis</option>
-              <option value="Kispray" ${f.brand === 'Kispray' ? 'selected' : ''}>Kispray</option>
-              <option value="Plossa" ${f.brand === 'Plossa' ? 'selected' : ''}>Plossa</option>
-            </select>
+            <input
+              type="text"
+              class="brand-input"
+              list="brandSuggestions"
+              data-file-id="${f.id}"
+              value="${escapeHtml(f.brand)}"
+              placeholder="Nama brand..."
+              aria-label="Nama brand untuk ${escapeHtml(f.name)}"
+            />
           </label>
           <button type="button" class="btn-icon-remove" data-remove-id="${f.id}" title="Hapus file" aria-label="Hapus file">${UI_ICONS.close}</button>
         </div>
@@ -1515,18 +1600,31 @@
     container.innerHTML = `
       <div class="files-header">
         <span>File Order Dimuat (${state.files.length})</span>
-        <button class="btn-link-danger" id="btnClearAllFiles">Reset Semua File</button>
+        <button type="button" class="btn-link-danger" id="btnClearAllFiles">Reset Semua File</button>
       </div>
       <div class="file-chips-list">${itemsHtml}</div>
+      <datalist id="brandSuggestions">${datalistOptions}</datalist>
     `;
 
-    container.querySelectorAll('.brand-select').forEach((sel) => {
-      sel.addEventListener('change', (e) => {
+    container.querySelectorAll('.brand-input').forEach((inp) => {
+      inp.addEventListener('input', (e) => {
         const fid = e.target.getAttribute('data-file-id');
         const fileObj = state.files.find((x) => x.id === fid);
         if (fileObj) {
-          fileObj.brand = e.target.value;
-          refreshAll();
+          fileObj.brand = normalizeBrandName(e.target.value) || DEFAULT_BRAND_NAME;
+          computeBacklogData();
+          renderDashboard();
+        }
+      });
+      inp.addEventListener('blur', (e) => {
+        const fid = e.target.getAttribute('data-file-id');
+        const fileObj = state.files.find((x) => x.id === fid);
+        if (fileObj) {
+          const clean = normalizeBrandName(e.target.value) || DEFAULT_BRAND_NAME;
+          fileObj.brand = clean;
+          e.target.value = clean;
+          computeBacklogData();
+          renderDashboard();
         }
       });
     });
@@ -1589,6 +1687,8 @@
       .join(' · ');
     document.getElementById('kpiJktCount').textContent = sum.totals.JKT;
     document.getElementById('kpiSbyCount').textContent = sum.totals.SBY;
+    const whSubEl = document.getElementById('kpiWarehouseSub');
+    if (whSubEl) whSubEl.textContent = data.warehouseSummaryLabel;
     document.getElementById('kpiPriorityCount').textContent =
       sum.totals.INSTANT + sum.totals['SAME DAY'];
     document.getElementById('kpiDeliveryBreakdown').textContent =
@@ -1622,7 +1722,7 @@
     // Tab counts
     document.getElementById('badgeNomerPesanan').textContent = data.nomerPesananList.length;
     document.getElementById('badgeTiktokDates').textContent = `${data.tiktokDailyBlocks.length} Hari`;
-    document.getElementById('badgeRekapTotal').textContent = getEnesisRecap(data).grandTotal;
+    document.getElementById('badgeRekapTotal').textContent = data.activeSummary.totals.total;
 
     renderActiveTabContent(data);
   }
@@ -1738,7 +1838,7 @@
       <div class="split-sheet-grid">
         <div class="sheet-box">
           <div class="sheet-box-title green-hdr">
-            <span>Tiktok &amp; Tokopedia ${escapeHtml(state.brandFilter === 'ALL' ? 'Enesis' : state.brandFilter)} — Semua "To ship" (${filteredMain.length})</span>
+            <span>Tiktok &amp; Tokopedia ${escapeHtml(data.activeBrandLabel)} — Semua "To ship" (${filteredMain.length})</span>
             <small>Kolom B – E, J</small>
           </div>
           <div class="table-scroll">
@@ -1967,94 +2067,74 @@
   }
 
   function renderTabRekapBacklog(container, data) {
-    const recap = getEnesisRecap(data);
-    const rowsHtml = recap.rows
-      .map((r, idx) => {
-        return `
+    const blocks = data.brandSummaries.length > 0
+      ? data.brandSummaries
+      : [{ brand: data.activeBrandLabel, ...data.activeSummary }];
+
+    const blocksHtml = blocks
+      .map((summary) => {
+        const brand = summary.brand;
+        const rowsHtml = summary.rows
+          .map(
+            (r) => `
         <tr>
           <td class="text-center">${escapeHtml(r.dateSlash)}</td>
           <td class="text-center">${r.JKT === 0 ? '-' : r.JKT}</td>
           <td class="text-center">${r.SBY === 0 ? '-' : r.SBY}</td>
-          <td class="text-center">
-            <input
-              type="number"
-              min="0"
-              step="1"
-              class="inline-num-input laz-input"
-              data-idx="${idx}"
-              aria-label="Lazada Enesis SBY ${escapeHtml(r.dateSlash)}"
-              placeholder="-"
-              value="${r.lazada ?? ''}"
-            />
-          </td>
-          <td class="text-center font-bold enesis-row-total">${r.total}</td>
-        </tr>`;
-      })
-      .join('');
+          <td class="text-center font-bold">${r.total}</td>
+        </tr>`
+          )
+          .join('');
 
-    container.innerHTML = `
-      <div class="panel-toolbar">
-        <div class="toolbar-left">
-          <span class="sheet-tag">Sheet Rekap: Backlog (Format Backlog Enesis)</span>
-          <span class="hint-text">Rekap per tanggal H-2, H-1, dan H berdasarkan Gudang JKT (Cakung) &amp; SBY (Surabaya).</span>
-        </div>
-        <div class="toolbar-right">
-          <button type="button" class="btn-secondary" id="btnDownloadEnesisReference">${UI_ICONS.download}<span>Unduh Excel (3 Sheet)</span></button>
-        </div>
-      </div>
-
-      <div class="sheet-box" style="max-width: 860px;">
+        return `
+      <div class="sheet-box">
         <div class="sheet-box-title yellow-hdr">
-          <span>Enesis — Rekap Backlog H-2 s/d Tanggal Acuan</span>
+          <span>${escapeHtml(brand)} — Rekap Backlog H-2 s/d Tanggal Acuan</span>
           <small>Rumus SUM otomatis 3 baris (H-2 s/d H)</small>
         </div>
         <div class="table-scroll">
           <table class="excel-table">
             <thead>
               <tr>
-                <th colspan="3" class="hdr-yellow text-center">Enesis</th>
-                <th class="hdr-cyan text-center">Opsional Manual</th>
-                <th rowspan="2" class="hdr-yellow text-center">grand Total</th>
+                <th colspan="3" class="hdr-yellow text-center">${escapeHtml(brand)}</th>
+                <th rowspan="2" class="hdr-yellow text-center">Grand Total</th>
               </tr>
               <tr>
                 <th class="hdr-green text-center">Date</th>
-                <th class="hdr-green text-center">Tiktok Enesis &amp; Tokopedia Enesis JKT</th>
-                <th class="hdr-green text-center">Tiktok Enesis &amp; Tokopedia Enesis SBY</th>
-                <th class="hdr-cyan text-center">lazada Enesis SBY</th>
+                <th class="hdr-green text-center">Tiktok ${escapeHtml(brand)} &amp; Tokopedia ${escapeHtml(brand)} JKT</th>
+                <th class="hdr-green text-center">Tiktok ${escapeHtml(brand)} &amp; Tokopedia ${escapeHtml(brand)} SBY</th>
               </tr>
             </thead>
             <tbody>
               ${rowsHtml}
               <tr class="sum-row">
                 <td class="font-bold">Jumlah</td>
-                <td class="text-center font-bold">${data.enesisSummary.totals.JKT}</td>
-                <td class="text-center font-bold">${data.enesisSummary.totals.SBY}</td>
-                <td class="text-center font-bold lazada-total">${recap.lazadaTotal}</td>
-                <td class="text-center font-bold cell-grand-total">${recap.grandTotal}</td>
+                <td class="text-center font-bold">${summary.totals.JKT}</td>
+                <td class="text-center font-bold">${summary.totals.SBY}</td>
+                <td class="text-center font-bold cell-grand-total">${summary.totals.total}</td>
               </tr>
             </tbody>
           </table>
         </div>
+      </div>`;
+      })
+      .join('');
+
+    container.innerHTML = `
+      <div class="panel-toolbar">
+        <div class="toolbar-left">
+          <span class="sheet-tag">Sheet 3 · Backlog</span>
+          <span class="hint-text">Rekap per tanggal H-2, H-1, dan H berdasarkan Gudang JKT &amp; SBY sesuai nama brand.</span>
+        </div>
+        <div class="toolbar-right">
+          <button type="button" class="btn-secondary" id="btnDownloadEnesisReference">${UI_ICONS.download}<span>Unduh Excel (3 Sheet)</span></button>
+        </div>
+      </div>
+
+      <div class="recap-blocks-stack">
+        ${blocksHtml}
       </div>
     `;
-
-    container.querySelectorAll('.laz-input').forEach((inp, idx) => {
-      inp.addEventListener('input', () => {
-        const { dateKey } = recap.rows[idx];
-        const count = inp.valueAsNumber;
-        if (inp.validity.valid && Number.isSafeInteger(count)) {
-          state.manualInputs.lazadaEnesisSBY.set(dateKey, count);
-        } else {
-          state.manualInputs.lazadaEnesisSBY.delete(dateKey);
-        }
-
-        const updated = getEnesisRecap(data);
-        inp.closest('tr').querySelector('.enesis-row-total').textContent = updated.rows[idx].total;
-        container.querySelector('.lazada-total').textContent = updated.lazadaTotal;
-        container.querySelector('.cell-grand-total').textContent = updated.grandTotal;
-        document.getElementById('badgeRekapTotal').textContent = updated.grandTotal;
-      });
-    });
 
     document.getElementById('btnDownloadEnesisReference').addEventListener('click', () => {
       downloadExcelOutput('3sheet');
@@ -2090,13 +2170,12 @@
     for (const file of Array.from(fileList)) {
       try {
         const buf = await file.arrayBuffer();
-        const brand = detectBrandFromFilename(file.name);
         const crypto = globalThis.crypto?.subtle;
         const digest = crypto ? await crypto.digest('SHA-256', buf).catch(() => null) : null;
         const fileSignature = { hashed: digest !== null, bytes: new Uint8Array(digest ?? buf) };
         const duplicate = state.files.some((entry) => {
           const existing = entry.fileSignature;
-          return entry.name === file.name && entry.brand === brand && existing?.hashed === fileSignature.hashed &&
+          return entry.name === file.name && existing?.hashed === fileSignature.hashed &&
             existing.bytes.length === fileSignature.bytes.length &&
             existing.bytes.every((byte, index) => byte === fileSignature.bytes[index]);
         });
@@ -2104,7 +2183,7 @@
           duplicateCount++;
           continue;
         }
-        const parsed = parseWorkbookBuffer(buf, file.name, brand);
+        const parsed = parseWorkbookBuffer(buf, file.name);
         parsed.fileSignature = fileSignature;
         state.files.push(parsed);
         loadedCount++;
