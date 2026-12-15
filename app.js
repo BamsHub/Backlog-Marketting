@@ -1446,10 +1446,20 @@
       .replace(/"/g, '&quot;');
   }
 
+  const UI_ICONS = {
+    file: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3.5H7.5A2 2 0 0 0 5.5 5.5v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8L14 3.5Z"/><path d="M14 3.5V8h4.5"/><path d="M9 12.5h6M9 16h4.5"/></svg>',
+    close: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
+    alert: '<svg class="ui-icon warning-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 4.5L2.9 17.5a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 4.5a2 2 0 0 0-3.4 0Z"/><path d="M12 9.5v4.2"/><circle cx="12" cy="16.8" r=".8" fill="currentColor" stroke="none"/></svg>',
+    copy: '<svg class="ui-icon btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M6 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>',
+    download: '<svg class="ui-icon btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4.5v10.5"/><path d="M8 11l4 4 4-4"/><path d="M4.5 18.5h15"/></svg>',
+    checkCircle: '<svg class="ui-icon toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.2l2.3 2.3 4.7-4.8"/></svg>',
+    errorCircle: '<svg class="ui-icon toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4.5"/><circle cx="12" cy="15.8" r=".9" fill="currentColor" stroke="none"/></svg>'
+  };
+
   function showToast(msg, isError) {
     const el = document.getElementById('toast');
     if (!el) return;
-    el.textContent = msg;
+    el.innerHTML = `${isError ? UI_ICONS.errorCircle : UI_ICONS.checkCircle}<span>${escapeHtml(msg)}</span>`;
     el.className = 'toast show' + (isError ? ' error' : '');
     clearTimeout(showToast._t);
     showToast._t = setTimeout(() => {
@@ -1470,7 +1480,7 @@
         (f) => `
       <div class="file-chip">
         <div class="file-chip-info">
-          <span class="file-icon">📄</span>
+          <span class="file-icon" aria-hidden="true">${UI_ICONS.file}</span>
           <div>
             <div class="file-name">${escapeHtml(f.name)}</div>
             <div class="file-meta">
@@ -1488,7 +1498,7 @@
               <option value="Plossa" ${f.brand === 'Plossa' ? 'selected' : ''}>Plossa</option>
             </select>
           </label>
-          <button class="btn-icon-remove" data-remove-id="${f.id}" title="Hapus file">✕</button>
+          <button type="button" class="btn-icon-remove" data-remove-id="${f.id}" title="Hapus file" aria-label="Hapus file">${UI_ICONS.close}</button>
         </div>
       </div>`
       )
@@ -1581,9 +1591,12 @@
     if (data.toShipOlderThanH2.length > 0) {
       olderBanner.style.display = 'flex';
       olderBanner.innerHTML = `
-        <div>
-          <strong>⚠️ Perhatian:</strong> Ditemukan <strong>${data.toShipOlderThanH2.length}</strong> pesanan berstatus
-          <code>To ship</code> yang dibuat lebih lama dari 2 hari ke belakang (&lt; ${escapeHtml(formatDateSlash(data.checkDates[0]))}).
+        <div class="warning-lead">
+          ${UI_ICONS.alert}
+          <div>
+            <strong>Perhatian:</strong> Ditemukan <strong>${data.toShipOlderThanH2.length}</strong> pesanan berstatus
+            <code>To ship</code> yang dibuat lebih lama dari 2 hari ke belakang (&lt; ${escapeHtml(formatDateSlash(data.checkDates[0]))}).
+          </div>
         </div>
         <label class="checkbox-inline">
           <input type="checkbox" id="chkIncludeOlder" ${state.includeOlderThanH2 ? 'checked' : ''} />
@@ -1710,7 +1723,7 @@
               <option value="sameday_only" ${state.sameDayMode === 'sameday_only' ? 'selected' : ''}>Hanya Same Day</option>
             </select>
           </label>
-          <button class="btn-secondary" id="btnCopyNomerPesanan">📋 Salin Tabel (TSV)</button>
+          <button type="button" class="btn-secondary" id="btnCopyNomerPesanan">${UI_ICONS.copy}<span>Salin Tabel (TSV)</span></button>
         </div>
       </div>
 
@@ -1879,7 +1892,7 @@
             <input type="checkbox" id="chkInterSlotDone" ${state.includeInterSlotDone ? 'checked' : ''} />
             Tampilkan Instant/SD selesai di sela jam
           </label>
-          <button class="btn-secondary" id="btnCopyTiktokTop">📋 Salin Tabel Ringkasan (TSV)</button>
+          <button type="button" class="btn-secondary" id="btnCopyTiktokTop">${UI_ICONS.copy}<span>Salin Tabel Ringkasan (TSV)</span></button>
         </div>
       </div>
 
@@ -1978,7 +1991,7 @@
           <span class="hint-text">Rekap per tanggal H-2, H-1, dan H berdasarkan Gudang JKT (Cakung) &amp; SBY (Surabaya).</span>
         </div>
         <div class="toolbar-right">
-          <button class="btn-secondary" id="btnDownloadEnesisReference">⬇️ Unduh Excel (3 Sheet)</button>
+          <button type="button" class="btn-secondary" id="btnDownloadEnesisReference">${UI_ICONS.download}<span>Unduh Excel (3 Sheet)</span></button>
         </div>
       </div>
 

@@ -72,6 +72,13 @@ code {
   gap: 10px;
 }
 
+.ui-icon {
+  width: 1em;
+  height: 1em;
+  display: block;
+  flex: none;
+}
+
 .brand-logo, .drop-icon, .step-icon {
   display: grid;
   flex: none;
@@ -83,7 +90,14 @@ code {
   width: 42px;
   height: 42px;
   background: var(--sage);
-  font-size: 21px;
+  border: 1px solid #d4e3d7;
+  color: var(--primary);
+}
+
+.brand-mark {
+  width: 24px;
+  height: 24px;
+  display: block;
 }
 
 .brand-block h1 {
@@ -98,6 +112,12 @@ code {
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
+}
+
+.privacy-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--primary);
 }
 
 .container { margin-block: clamp(22px, 4vw, 48px) 48px; }
@@ -159,8 +179,14 @@ code {
   width: 45px;
   height: 45px;
   margin: 0 auto 8px;
-  font-size: 24px;
   background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--primary);
+}
+
+.drop-icon .ui-icon {
+  width: 22px;
+  height: 22px;
 }
 
 .drop-title { margin: 0; font-size: 17px; font-weight: 650; }
@@ -192,11 +218,21 @@ code {
 .btn-primary:hover, .btn-download:hover { background: var(--primary-hover); }
 
 .btn-secondary, .btn-mini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   padding: 6px 11px;
   border: 1px solid var(--line);
   color: var(--ink);
   background: var(--quiet);
   font-size: 13px;
+}
+
+.btn-icon {
+  width: 15px;
+  height: 15px;
+  color: var(--primary);
 }
 
 .btn-secondary:hover, .btn-mini:hover { background: var(--sage); }
@@ -226,13 +262,36 @@ code {
 .file-chip-info > div { min-width: 0; }
 .file-name { font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
 .file-meta { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.file-icon { flex: none; font-size: 19px; }
+.file-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--primary);
+}
+
+.file-icon .ui-icon {
+  width: 17px;
+  height: 17px;
+}
 
 .btn-icon-remove {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
   min-width: 34px;
   color: var(--error);
   border: 1px solid #ecd7d2;
   background: var(--rose);
+}
+
+.btn-icon-remove .ui-icon {
+  width: 15px;
+  height: 15px;
 }
 
 .empty-guide { margin: 30px 0 0; padding-inline: 2px; }
@@ -257,6 +316,13 @@ code {
   width: 34px;
   height: 34px;
   background: var(--sand);
+  border: 1px solid #eadcc0;
+  color: #685028;
+}
+
+.step-icon .ui-icon {
+  width: 18px;
+  height: 18px;
 }
 
 .step-item p {
@@ -303,7 +369,16 @@ code {
   text-align: left;
 }
 
-.dl-icon { font-size: 18px; }
+.dl-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+
+.dl-icon .ui-icon {
+  width: 18px;
+  height: 18px;
+}
 .btn-download strong, .btn-download small { display: block; }
 .btn-download small { color: #e8f1e9; font-size: 11px; font-weight: 500; }
 
@@ -319,6 +394,19 @@ code {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.warning-lead {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.warning-icon {
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  color: #8c6323;
 }
 
 .kpi-grid {
@@ -475,6 +563,9 @@ code {
   right: 16px;
   bottom: 16px;
   z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   max-width: min(420px, calc(100% - 32px));
   padding: 10px 14px;
   border-radius: 10px;
@@ -487,6 +578,11 @@ code {
   transform: translateY(6px);
   pointer-events: none;
   transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.toast-icon {
+  width: 16px;
+  height: 16px;
 }
 
 .toast.show { visibility: visible; opacity: 1; transform: none; }
@@ -512,8 +608,9 @@ code {
 
 @media (max-width: 400px) {
   .brand-block { gap: 6px; }
-  .brand-logo { width: 33px; height: 33px; font-size: 17px; }
-  .privacy-note { font-size: 11px; max-width: 112px; }
+  .brand-logo { width: 34px; height: 34px; }
+  .brand-mark { width: 20px; height: 20px; }
+  .privacy-note { font-size: 11px; max-width: 118px; }
   .kpi-card { padding: 9px; }
   .sheet-box-title { align-items: flex-start; }
   .daily-blocks-grid { padding: 7px; }
