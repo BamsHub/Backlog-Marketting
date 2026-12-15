@@ -1,10 +1,11 @@
 /**
- * Aplikasi Pemroses Backlog Order TikTok & Tokopedia (Multi-Brand)
- * - Membaca 1 atau banyak file export Excel/CSV TikTok Seller Center (template OrderSKUList)
+ * Aplikasi Pemroses Backlog Order Marketplace Multi-Channel & Multi-Brand
+ * - Halaman 1: TikTok & Tokopedia (template raw OrderSKUList)
+ * - Halaman 2: Shopee (template raw Order.all / sheet orders)
  * - Mengecek otomatis 2 hari ke belakang s/d tanggal acuan (H-2, H-1, H)
  * - Menghasilkan:
- *   1. Sheet "Nomer pesanan" (semua pesanan, daftar Instant dan Same Day, serta RTS Time)
- *   2. Sheet "BACK LOG TIKTOK" (jam 8:00, 11:00, 16:00 dan riwayat invoice per tipe pengiriman)
+ *   1. Sheet "Nomer pesanan" (semua pesanan terbuka + Instant, Same Day, Reguler & Status RTS)
+ *   2. Sheet "BACK LOG TIKTOK" / "BACK LOG SHOPEE" (jam 8:00, 11:00, 16:00 dan riwayat invoice)
  *   3. Sheet "Backlog" (Rekap JKT & SBY per brand dan tanggal H-2, H-1, H + Grand Total)
  */
 
@@ -127,20 +128,92 @@
     }
   ];
 
-  // Application State
-  const state = {
-    files: [], // { id, name, brand, rowCount, uniqueOrders, exportTs, exportLabel, ordersMap, fileSignature }
-    refDateKey: '', // 'YYYY-MM-DD'
-    autoRefDate: true,
-    activeTab: 'nomer-pesanan', // 'nomer-pesanan' | 'backlog-tiktok' | 'rekap-backlog'
-    brandFilter: 'ALL',
-    sameDayMode: 'all', // 'all' | 'instant' | 'sameday' | 'reguler'
-    includeInterSlotDone: false, // Tampilkan juga Instant/SameDay yang masuk & selesai di sela jam checkpoint
-    includeOlderThanH2: false, // Ikutsertakan order To ship yang lebih lama dari H-2 pada Nomer pesanan
-    exportFormat: '3sheet', // '3sheet' (Nomer pesanan + BACK LOG TIKTOK + Backlog) | '2sheet' (Nomer pesanan + BACK LOG TIKTOK) | 'enesis_orig' (Backlog + Nomer pesanan)
-    searchQuery: '',
-    computed: null
+  const PAGE_CONFIGS = {
+    tiktok: {
+      id: 'tiktok',
+      navLabel: 'TikTok & Tokopedia',
+      channelLabel: 'TikTok Shop & Tokopedia · Template OrderSKUList',
+      heroTitleHtml: 'Rekap pesanan<br class="intro-break" /> TikTok &amp; Tokopedia',
+      heroSubtitle: 'Upload file raw OrderSKUList dari TikTok Seller Center, cek prioritas Instant dan Same Day, lalu unduh rekap Excel.',
+      dropTitle: 'Tarik file pesanan TikTok ke sini',
+      dropSubtitle: 'Template raw TikTok Seller Center · Sheet OrderSKUList (.xlsx, .xls, atau .csv).',
+      guideHeading: 'Cara pakai — Template TikTok & Tokopedia',
+      step1Title: 'Ambil file pesanan',
+      step1DescHtml: 'Ekspor <em>All Orders</em> atau <em>To Ship</em> (sheet <code>OrderSKUList</code>) dari TikTok Seller Center.',
+      step2Title: 'Cek backlog dan reminder',
+      step2Desc: 'Backlog TikTok mengikuti tanggal WIB. Jam cek 08:00, 11:00, dan 16:00 terisi otomatis saat data tersedia.',
+      step3Title: 'Unduh rekap Excel',
+      step3Desc: 'Daftar Instant, Same Day, Reguler & RTS, BACK LOG TIKTOK, dan rekap gudang tersedia di satu file.',
+      refDateNote: 'Dipakai di Nomer pesanan dan Rekap. Backlog TikTok memakai tanggal WIB.',
+      opt2SheetLabel: '2 sheet · Pesanan dan TikTok',
+      backlogTabLabel: 'Backlog TikTok',
+      backlogSheetName: 'BACK LOG TIKTOK',
+      rekapBannerTitle: 'REKAP BACKLOG MARKETPLACE',
+      openStatusLabel: 'To ship',
+      rtsColumnLabel: 'RTS Time',
+      rtsHint: 'Sudah RTS = sudah ada RTS Time  |  Belum RTS = belum diproses RTS',
+      rtsHintUi: 'Sudah RTS / Belum RTS: status kelengkapan RTS Time per pesanan.',
+      exportFilePrefix: 'Backlog Marketplace',
+      masterChannelPrefix: (brand) => `Tiktok & Tokopedia ${brand}`,
+      warehouseColLabel: (brand, region) => `Tiktok ${brand} & Tokopedia ${brand} ${region}`
+    },
+    shopee: {
+      id: 'shopee',
+      navLabel: 'Shopee',
+      channelLabel: 'Shopee Seller Center · Template Order.all (orders)',
+      heroTitleHtml: 'Rekap pesanan<br class="intro-break" /> Shopee untuk gudang',
+      heroSubtitle: 'Upload file raw Order.all (.xlsx) dari Shopee Seller Center, cek pesanan Perlu Dikirim (Instant, Same Day, Reguler), lalu unduh rekap Excel.',
+      dropTitle: 'Tarik file pesanan Shopee ke sini',
+      dropSubtitle: 'Template raw Shopee Seller Center · Order.all / Sheet orders (.xlsx, .xls, atau .csv).',
+      guideHeading: 'Cara pakai — Template Shopee (Order.all)',
+      step1Title: 'Ambil file Order.all Shopee',
+      step1DescHtml: 'Ekspor pesanan (<code>Order.all.*.xlsx</code>, sheet <code>orders</code>) dari Shopee Seller Center.',
+      step2Title: 'Cek backlog Shopee & status RTS',
+      step2Desc: 'Memisahkan pesanan Perlu Dikirim (H-2, H-1, Hari Ini), status RTS / Resi terbit, dan batas kirim secara otomatis.',
+      step3Title: 'Unduh rekap Excel Shopee',
+      step3Desc: 'Daftar Instant, Same Day, Reguler & RTS, BACK LOG SHOPEE, dan rekap gudang JKT/SBY tersedia di satu file.',
+      refDateNote: 'Dipakai di Nomer pesanan dan Rekap. Backlog Shopee memakai tanggal WIB.',
+      opt2SheetLabel: '2 sheet · Pesanan dan Shopee',
+      backlogTabLabel: 'Backlog Shopee',
+      backlogSheetName: 'BACK LOG SHOPEE',
+      rekapBannerTitle: 'REKAP BACKLOG SHOPEE',
+      openStatusLabel: 'Perlu Dikirim',
+      rtsColumnLabel: 'RTS / Atur Kirim',
+      rtsHint: 'Sudah RTS = sudah atur pengiriman / no. resi terbit  |  Belum RTS = belum atur pengiriman',
+      rtsHintUi: 'Sudah RTS / Belum RTS: status pengaturan kirim & nomor resi Shopee per pesanan.',
+      exportFilePrefix: 'Backlog Shopee',
+      masterChannelPrefix: (brand) => `Shopee ${brand}`,
+      warehouseColLabel: (brand, region) => `Shopee ${brand} ${region}`
+    }
   };
+
+  function createPageState() {
+    return {
+      files: [], // { id, name, sheetName, platform, brand, rowCount, uniqueOrders, exportTs, exportLabel, ordersMap, fileSignature }
+      refDateKey: '', // 'YYYY-MM-DD'
+      autoRefDate: true,
+      activeTab: 'nomer-pesanan', // 'nomer-pesanan' | 'backlog-tiktok' | 'rekap-backlog'
+      brandFilter: 'ALL',
+      sameDayMode: 'all', // 'all' | 'instant' | 'sameday' | 'reguler'
+      includeInterSlotDone: false, // Tampilkan juga Instant/SameDay yang masuk & selesai di sela jam checkpoint
+      includeOlderThanH2: false, // Ikutsertakan order terbuka yang lebih lama dari H-2 pada Nomer pesanan
+      exportFormat: '3sheet', // '3sheet' | '2sheet' | 'enesis_orig'
+      searchQuery: '',
+      computed: null
+    };
+  }
+
+  // Application State per halaman template
+  const pagesState = {
+    tiktok: createPageState(),
+    shopee: createPageState()
+  };
+  let activePage = 'tiktok';
+  let state = pagesState.tiktok;
+
+  function getPageConfig(pageId = activePage) {
+    return PAGE_CONFIGS[pageId] || PAGE_CONFIGS.tiktok;
+  }
 
   // ==================== DATE & TIME UTILITIES ====================
 
@@ -259,9 +332,10 @@
     };
   }
 
-  function getOutputExcelFilename(nowMs = Date.now()) {
+  function getOutputExcelFilename(nowMs = Date.now(), pageId = activePage) {
     const wib = getTodayWibParts(nowMs);
-    return `Backlog Marketplace ${wib.dateFullId} ${wib.timeDot} WIB.xlsx`;
+    const cfg = getPageConfig(pageId);
+    return `${cfg.exportFilePrefix} ${wib.dateFullId} ${wib.timeDot} WIB.xlsx`;
   }
 
   function checkpointEpochMs(dateKey, hour) {
@@ -307,11 +381,15 @@
     }
     // Jika nama file bukan nama generik export Seller Center, ambil nama brand kustom dari nama file
     const stripped = base
+      .replace(/\./g, ' ')
       .replace(/\b\d{4}[\-_]\d{2}[\-_]\d{2}(?:[\-_\s]+\d{2}[_\-:]\d{2}(?:[_\-:]\d{2})?)?\b/g, ' ')
+      .replace(/\b\d{8}(?:[\s_\-]+\d{8})?\b/g, ' ')
+      .replace(/\bpart[\s_\-]*\d+(?:[\s_\-]*of[\s_\-]*\d+)?\b/gi, ' ')
       .replace(/\b\d{1,2}[\s\-_]*(?:jan(?:uari)?|feb(?:ruari)?|mar(?:et)?|apr(?:il)?|mei|jun(?:i)?|jul(?:i)?|agu(?:stus)?|sep(?:tember)?|okt(?:ober)?|nov(?:ember)?|des(?:ember)?)[\s\-_]*(?:\d{2,4})?\b/gi, ' ')
-      .replace(/\b(?:all\s*orders?|semua\s*pesanan|to\s*ship|perlu\s*dikirim|orderskulist|backlog|marketplace|tiktok|tokopedia|shop|export|orders?|pesanan|data|rekap|copy|final|revisi|synthetic|test)\b/gi, ' ')
+      .replace(/\b(?:all\s*orders?|orders?\s*all|semua\s*pesanan|to\s*ship|perlu\s*dikirim|orderskulist|backlog|marketplace|tiktok|tokopedia|shopee|shop|export|orders?|all|pesanan|data|rekap|copy|final|revisi|raw|template|synthetic|test|part|of)\b/gi, ' ')
       .replace(/\(\s*\d+\s*\)/g, ' ')
       .replace(/[_\-]+/g, ' ')
+      .replace(/\b\d+\b/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
     if (stripped && /[a-zA-Z]/.test(stripped) && stripped.length >= 2 && stripped.length <= 40) {
@@ -361,6 +439,23 @@
           winner = brandName;
         }
       }
+      if (winner === 'Enesis') {
+        let plossaCount = 0;
+        let kisprayCount = 0;
+        let otherEnesisCount = 0;
+        for (const text of productSamples) {
+          if (/\bplossa\b/i.test(text)) plossaCount += 1;
+          else if (/\bkispray\b/i.test(text)) kisprayCount += 1;
+          else if (/\benesis\b|\bforce\s*magic\b|\badem\s*sari\b|\bsoffell\b|\bantis\b|\bvegeta\b|\bamunizer\b|\bscrubber\b|\btesori\b/i.test(text)) {
+            otherEnesisCount += 1;
+          }
+        }
+        const subTotal = plossaCount + kisprayCount + otherEnesisCount;
+        if (subTotal > 0 && otherEnesisCount === 0) {
+          if (plossaCount / subTotal >= 0.95) return 'Plossa';
+          if (kisprayCount / subTotal >= 0.95) return 'Kispray';
+        }
+      }
       if (winner) return winner;
     }
 
@@ -395,6 +490,50 @@
       s === 'awaiting shipment' ||
       s === 'awaiting collection'
     );
+  }
+
+  function isCancelledStatus(status) {
+    const s = String(status || '').trim().toLowerCase();
+    return s === 'batal' || s.startsWith('dibatalkan') || s.startsWith('cancel');
+  }
+
+  function isUnpaidStatus(status) {
+    const s = String(status || '').trim().toLowerCase();
+    return s === 'belum bayar' || s === 'unpaid' || s === 'menunggu pembayaran';
+  }
+
+  function isShopeeDispatchedStatus(status) {
+    const s = String(status || '').trim().toLowerCase();
+    return (
+      s === 'sedang dikirim' ||
+      s === 'telah dikirim' ||
+      s === 'dikirim' ||
+      s === 'selesai' ||
+      s === 'shipped' ||
+      s === 'completed' ||
+      s === 'delivered' ||
+      s.startsWith('pesanan diterima')
+    );
+  }
+
+  function buildOrderRtsInfo(platform, isToShip, rtsTs, trackingId, pickupMode) {
+    if (platform === 'shopee') {
+      if (rtsTs) {
+        return { isRtsReady: true, rtsDisplayLabel: rtsTs.dateTimeDisplay };
+      }
+      const hasResi = Boolean(trackingId && trackingId !== '-');
+      if (isToShip && hasResi) {
+        return {
+          isRtsReady: true,
+          rtsDisplayLabel: pickupMode ? `Resi Terbit (${pickupMode})` : 'Resi Terbit'
+        };
+      }
+      return { isRtsReady: false, rtsDisplayLabel: 'Belum RTS' };
+    }
+    return {
+      isRtsReady: Boolean(rtsTs),
+      rtsDisplayLabel: rtsTs ? rtsTs.dateTimeDisplay : 'Belum RTS'
+    };
   }
 
   function classifyWarehouse(whName) {
@@ -445,10 +584,9 @@
     return getCellString(sheet, r, c);
   }
 
-  function findTargetSheetAndHeader(workbook) {
-    // Prioritaskan tab bernama OrderSKUList
+  function findTargetSheetAndHeader(workbook, preferredPlatform = activePage) {
     const names = workbook.SheetNames || [];
-    let candidates = [];
+    const candidates = [];
 
     for (const name of names) {
       const sheet = workbook.Sheets[name];
@@ -466,6 +604,7 @@
         }
         const hasOrderId =
           headerMap['order id'] !== undefined ||
+          headerMap['no. pesanan'] !== undefined ||
           headerMap['nomor pesanan'] !== undefined ||
           headerMap['no pesanan'] !== undefined ||
           headerMap['invoice'] !== undefined;
@@ -474,7 +613,24 @@
           headerMap['status pesanan'] !== undefined;
 
         if (hasOrderId && hasStatus) {
-          const isOrderSkuList = name.trim().toLowerCase() === 'orderskulist';
+          const lowerSheet = name.trim().toLowerCase();
+          const isOrderSkuList = lowerSheet === 'orderskulist';
+          const isShopeeSheet = lowerSheet === 'orders';
+          const hasShopeeCols =
+            headerMap['no. pesanan'] !== undefined ||
+            headerMap['waktu pengiriman diatur'] !== undefined ||
+            headerMap['diskon dari shopee'] !== undefined ||
+            headerMap['pesanan harus dikirimkan sebelum (menghindari keterlambatan)'] !== undefined ||
+            headerMap['opsi pengiriman'] !== undefined;
+          const hasTiktokCols =
+            headerMap['order id'] !== undefined ||
+            headerMap['rts time'] !== undefined ||
+            headerMap['delivery option'] !== undefined ||
+            headerMap['order substatus'] !== undefined;
+          const platform =
+            (isShopeeSheet || hasShopeeCols) && !isOrderSkuList && !hasTiktokCols
+              ? 'shopee'
+              : 'tiktok';
           const rowSpan = range.e.r - r;
           candidates.push({
             sheetName: name,
@@ -483,6 +639,8 @@
             headerRow: r,
             headerMap,
             isOrderSkuList,
+            isShopeeSheet,
+            platform,
             rowSpan
           });
           break;
@@ -492,13 +650,19 @@
 
     if (candidates.length === 0) {
       throw new Error(
-        'Tidak ditemukan sheet template Order TikTok (kolom "Order ID" dan "Order Status"). Pastikan file berasal dari Export Order TikTok Seller Center.'
+        'Tidak ditemukan sheet template pesanan TikTok ("OrderSKUList" / "Order ID") atau Shopee ("orders" / "No. Pesanan"). Pastikan file berasal dari Export Order Seller Center.'
       );
     }
 
-    // Urutkan: OrderSKUList selalu menang, lalu jumlah baris terbanyak
     candidates.sort((a, b) => {
+      const aExact = preferredPlatform === 'shopee' ? a.isShopeeSheet : a.isOrderSkuList;
+      const bExact = preferredPlatform === 'shopee' ? b.isShopeeSheet : b.isOrderSkuList;
+      if (aExact !== bExact) return aExact ? -1 : 1;
+      const aMatch = a.platform === preferredPlatform;
+      const bMatch = b.platform === preferredPlatform;
+      if (aMatch !== bMatch) return aMatch ? -1 : 1;
       if (a.isOrderSkuList !== b.isOrderSkuList) return a.isOrderSkuList ? -1 : 1;
+      if (a.isShopeeSheet !== b.isShopeeSheet) return a.isShopeeSheet ? -1 : 1;
       return b.rowSpan - a.rowSpan;
     });
 
@@ -512,7 +676,7 @@
     return -1;
   }
 
-  function parseWorkbookBuffer(arrayBuffer, filename, brandOverride) {
+  function parseWorkbookBuffer(arrayBuffer, filename, brandOverride, preferredPlatform = activePage) {
     const isCsv = /\.csv$/i.test(filename);
     const workbook = XLSX.read(arrayBuffer, {
       type: 'array',
@@ -520,29 +684,31 @@
       cellDates: false
     });
 
-    const target = findTargetSheetAndHeader(workbook);
-    const { sheet, range, headerRow, headerMap, sheetName } = target;
+    const target = findTargetSheetAndHeader(workbook, preferredPlatform);
+    const { sheet, range, headerRow, headerMap, sheetName, platform } = target;
 
     const cols = {
-      orderId: pickCol(headerMap, ['order id', 'nomor pesanan', 'no pesanan', 'invoice']),
+      orderId: pickCol(headerMap, ['order id', 'no. pesanan', 'nomor pesanan', 'no pesanan', 'invoice']),
       orderStatus: pickCol(headerMap, ['order status', 'status pesanan']),
       orderSubstatus: pickCol(headerMap, ['order substatus', 'substatus pesanan']),
-      createdTime: pickCol(headerMap, ['created time', 'waktu dibuat', 'tanggal dibuat']),
+      pickupMode: pickCol(headerMap, ['antar ke counter/ pick-up', 'antar ke counter/pick-up']),
+      shipByTime: pickCol(headerMap, ['pesanan harus dikirimkan sebelum (menghindari keterlambatan)', 'batas waktu pengiriman']),
+      createdTime: pickCol(headerMap, ['created time', 'waktu pesanan dibuat', 'waktu dibuat', 'tanggal dibuat']),
       dateOnly: pickCol(headerMap, ['date', 'tanggal']),
-      paidTime: pickCol(headerMap, ['paid time', 'waktu pembayaran', 'waktu dibayar']),
-      rtsTime: pickCol(headerMap, ['rts time', 'waktu rts']),
+      paidTime: pickCol(headerMap, ['paid time', 'waktu pembayaran dilakukan', 'waktu pembayaran', 'waktu dibayar']),
+      rtsTime: pickCol(headerMap, ['rts time', 'waktu rts', 'waktu pengiriman diatur']),
       shippedTime: pickCol(headerMap, ['shipped time', 'waktu pengiriman', 'waktu dikirim']),
-      deliveredTime: pickCol(headerMap, ['delivered time', 'waktu diterima']),
+      deliveredTime: pickCol(headerMap, ['delivered time', 'waktu diterima', 'waktu pesanan selesai']),
       cancelledTime: pickCol(headerMap, ['cancelled time', 'canceled time', 'waktu pembatalan']),
       warehouse: pickCol(headerMap, ['warehouse name', 'nama gudang', 'warehouse']),
-      trackingId: pickCol(headerMap, ['tracking id', 'nomor resi', 'no resi', 'resi']),
+      trackingId: pickCol(headerMap, ['tracking id', 'no. resi', 'nomor resi', 'no resi', 'resi']),
       deliveryOption: pickCol(headerMap, ['delivery option', 'opsi pengiriman', 'tipe pengiriman']),
       shippingProvider: pickCol(headerMap, ['shipping provider name', 'jasa kirim', 'kurir']),
       productName: pickCol(headerMap, ['product name', 'nama produk']),
-      sellerSku: pickCol(headerMap, ['seller sku', 'sku penjual']),
+      sellerSku: pickCol(headerMap, ['seller sku', 'nomor referensi sku', 'sku induk', 'sku penjual']),
       brandCol: pickCol(headerMap, ['brand', 'merek', 'nama brand', 'shop name', 'store name', 'nama toko', 'seller name']),
       quantity: pickCol(headerMap, ['quantity', 'jumlah']),
-      orderChannel: pickCol(headerMap, ['order channel', 'kanal pesanan']),
+      orderChannel: pickCol(headerMap, ['order channel', 'kanal pesanan', 'tipe pesanan']),
       tokopediaInvoice: pickCol(headerMap, ['tokopedia invoice number'])
     };
 
@@ -562,6 +728,7 @@
         lowId.includes('platform unique') ||
         lowId.includes('unique order') ||
         lowId === 'order id' ||
+        lowId === 'no. pesanan' ||
         lowId.includes('id pesanan')
       ) {
         continue;
@@ -577,18 +744,46 @@
       const createdTs = parseTikTokDateTime(createdRaw) || parseTikTokDateTime(dateOnlyRaw);
       if (!createdTs) continue;
 
-      const paidTs = cols.paidTime >= 0 ? parseTikTokDateTime(getCellRawOrString(sheet, r, cols.paidTime)) : null;
-      const rtsTs = cols.rtsTime >= 0 ? parseTikTokDateTime(getCellRawOrString(sheet, r, cols.rtsTime)) : null;
-      const shippedTs = cols.shippedTime >= 0 ? parseTikTokDateTime(getCellRawOrString(sheet, r, cols.shippedTime)) : null;
+      let paidTs = cols.paidTime >= 0 ? parseTikTokDateTime(getCellRawOrString(sheet, r, cols.paidTime)) : null;
+      const rawRtsTs = cols.rtsTime >= 0 ? parseTikTokDateTime(getCellRawOrString(sheet, r, cols.rtsTime)) : null;
+      let shippedTs = cols.shippedTime >= 0 ? parseTikTokDateTime(getCellRawOrString(sheet, r, cols.shippedTime)) : null;
+      const deliveredTs = cols.deliveredTime >= 0 ? parseTikTokDateTime(getCellRawOrString(sheet, r, cols.deliveredTime)) : null;
       const cancelledTs = cols.cancelledTime >= 0 ? parseTikTokDateTime(getCellRawOrString(sheet, r, cols.cancelledTime)) : null;
+      const shipByTs = cols.shipByTime >= 0 ? parseTikTokDateTime(getCellRawOrString(sheet, r, cols.shipByTime)) : null;
 
-      for (const ts of [createdTs, paidTs, rtsTs, shippedTs, cancelledTs]) {
+      const isToShip = isToShipStatus(orderStatus);
+      const isCancelled = isCancelledStatus(orderStatus);
+      const isUnpaid = isUnpaidStatus(orderStatus);
+      const isDispatched = !isToShip && !isCancelled && !isUnpaid && isShopeeDispatchedStatus(orderStatus);
+
+      let rtsTs = rawRtsTs;
+      if (platform === 'shopee') {
+        if (isToShip) {
+          rtsTs = rawRtsTs;
+          shippedTs = null;
+        } else if (isDispatched) {
+          rtsTs = rawRtsTs;
+          shippedTs = shippedTs || rawRtsTs || deliveredTs;
+        } else if (isCancelled || isUnpaid) {
+          rtsTs = null;
+          shippedTs = null;
+          if (isUnpaid) paidTs = null;
+        }
+      }
+
+      for (const ts of [createdTs, paidTs, rawRtsTs, shippedTs, deliveredTs, cancelledTs]) {
         if (ts && (!maxObservedTs || ts.epochMs > maxObservedTs.epochMs)) {
           maxObservedTs = ts;
         }
       }
 
-      const orderSubstatus = cols.orderSubstatus >= 0 ? getCellString(sheet, r, cols.orderSubstatus) : '';
+      const rawSubstatus = cols.orderSubstatus >= 0 ? getCellString(sheet, r, cols.orderSubstatus) : '';
+      const pickupMode = cols.pickupMode >= 0 ? getCellString(sheet, r, cols.pickupMode) : '';
+      const orderSubstatus =
+        rawSubstatus ||
+        (platform === 'shopee'
+          ? [pickupMode, shipByTs ? `Batas: ${shipByTs.dateTimeDisplay.slice(0, 16)}` : ''].filter(Boolean).join(' · ')
+          : '');
       const warehouseName = cols.warehouse >= 0 ? getCellString(sheet, r, cols.warehouse) : '';
       const trackingId = cols.trackingId >= 0 ? getCellString(sheet, r, cols.trackingId).replace(/^['"]+/, '') : '';
       const deliveryOption = cols.deliveryOption >= 0 ? getCellString(sheet, r, cols.deliveryOption) : '';
@@ -607,16 +802,22 @@
       }
 
       if (!ordersMap.has(orderId)) {
+        const rtsInfo = buildOrderRtsInfo(platform, isToShip, rtsTs, trackingId, pickupMode);
         ordersMap.set(orderId, {
           orderId,
+          platform,
           orderStatus,
           orderSubstatus,
-          isToShip: isToShipStatus(orderStatus),
+          pickupMode,
+          shipByTs,
+          isToShip,
           createdTs,
           dateKey: createdTs.dateKey,
           dateSlash: createdTs.dateSlash,
           paidTs,
           rtsTs,
+          isRtsReady: rtsInfo.isRtsReady,
+          rtsDisplayLabel: rtsInfo.rtsDisplayLabel,
           shippedTs,
           cancelledTs,
           warehouseName: warehouseName || '-',
@@ -635,6 +836,8 @@
         existing.skuLines += 1;
         existing.totalQty += qtyVal;
         existing.trackingId ||= trackingId;
+        existing.pickupMode ||= pickupMode;
+        existing.shipByTs ??= shipByTs;
         existing.paidTs ??= paidTs;
         existing.rtsTs ??= rtsTs;
         existing.shippedTs ??= shippedTs;
@@ -653,6 +856,9 @@
         }
         existing.shippingProvider ||= shippingProvider;
         existing.deliveryCategory = classifyDeliveryType(existing.deliveryOption, existing.shippingProvider);
+        const rtsInfo = buildOrderRtsInfo(existing.platform, existing.isToShip, existing.rtsTs, existing.trackingId, existing.pickupMode);
+        existing.isRtsReady = rtsInfo.isRtsReady;
+        existing.rtsDisplayLabel = rtsInfo.rtsDisplayLabel;
         if (productName && existing.products.length < 5) {
           existing.products.push(`${productName}${sellerSku ? ' (' + sellerSku + ')' : ''} x${qtyVal}`);
         }
@@ -670,6 +876,7 @@
       id: 'f_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
       name: filename,
       sheetName,
+      platform,
       brand,
       rowCount: rawDataRows,
       uniqueOrders: ordersMap.size,
@@ -809,7 +1016,7 @@
       for (const pOrd of pendingOrders) {
         pendingByType[pOrd.deliveryCategory] = (pendingByType[pOrd.deliveryCategory] || 0) + 1;
         pendingByWh[pOrd.warehouseRegion] = (pendingByWh[pOrd.warehouseRegion] || 0) + 1;
-        if (pOrd.rtsTs) pendingRts.done += 1;
+        if (pOrd.isRtsReady) pendingRts.done += 1;
         else pendingRts.pending += 1;
       }
 
@@ -889,7 +1096,7 @@
       const bucket = byType[ord.deliveryCategory] || byType.REGULER;
       bucket.total += 1;
       total += 1;
-      if (ord.rtsTs) {
+      if (ord.isRtsReady) {
         bucket.rtsDone += 1;
         rtsDone += 1;
       } else {
@@ -1001,7 +1208,7 @@
         if (idx === undefined) continue;
         rows[idx][ord.warehouseRegion] += 1;
         rows[idx][ord.deliveryCategory] += 1;
-        if (ord.rtsTs) rows[idx].rtsDone += 1;
+        if (ord.isRtsReady) rows[idx].rtsDone += 1;
         else rows[idx].rtsPending += 1;
         rows[idx].total += 1;
       }
@@ -1048,6 +1255,7 @@
     const tiktokDailyBlocks = buildTiktokDailyBlocks(activeOrdersIter, nowWibMs, tiktokCutoffMs);
 
     state.computed = {
+      platform: activePage,
       refDateKey,
       refDateFullId: formatDateFullId(refDateKey),
       refDateSlash: formatDateSlash(refDateKey),
@@ -1088,13 +1296,20 @@
     return { type: 'pattern', pattern: 'solid', fgColor: { argb } };
   }
 
-  function writeExcelRtsCells(ws, timeAddress, statusAddress, timestamp) {
+  function writeExcelRtsCells(ws, timeAddress, statusAddress, order) {
+    const timestamp = order?.rtsTs || null;
+    const isReady = Boolean(order?.isRtsReady || timestamp);
+    const displayLabel = order?.rtsDisplayLabel || (timestamp ? timestamp.dateTimeDisplay : 'Belum RTS');
+
     const timeCell = ws.getCell(timeAddress);
     if (timestamp) {
       // epochMs menyimpan jam lokal dari ekspor dalam komponen UTC.
       timeCell.value = new Date(timestamp.epochMs);
       timeCell.numFmt = 'dd/mm/yyyy hh:mm:ss';
       timeCell.font = { name: 'Calibri', size: 10 };
+    } else if (isReady) {
+      timeCell.value = displayLabel;
+      timeCell.font = { name: 'Calibri', size: 10, color: { argb: 'FF245747' } };
     } else {
       timeCell.value = 'Belum RTS';
       timeCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF7B4E1E' } };
@@ -1103,19 +1318,20 @@
     timeCell.alignment = { horizontal: 'center', vertical: 'middle' };
 
     const statusCell = ws.getCell(statusAddress);
-    statusCell.value = timestamp ? 'Sudah RTS' : 'Belum RTS';
+    statusCell.value = isReady ? 'Sudah RTS' : 'Belum RTS';
     statusCell.font = {
       name: 'Calibri',
       size: 10,
       bold: true,
-      color: { argb: timestamp ? 'FF245747' : 'FF7B4E1E' }
+      color: { argb: isReady ? 'FF245747' : 'FF7B4E1E' }
     };
-    statusCell.fill = fillSolid(timestamp ? 'FFE2EFDA' : 'FFFFF2CC');
+    statusCell.fill = fillSolid(isReady ? 'FFE2EFDA' : 'FFFFF2CC');
     statusCell.border = THIN_BORDER;
     statusCell.alignment = { horizontal: 'center', vertical: 'middle' };
   }
 
   function buildSheetNomerPesanan(wb, data) {
+    const cfg = getPageConfig(data.platform);
     const ws = wb.addWorksheet('Nomer pesanan');
     ws.views = [{ state: 'frozen', ySplit: 2 }];
 
@@ -1145,7 +1361,7 @@
     const rtsSd = rtsAll.byType['SAME DAY'];
     const rtsReg = rtsAll.byType.REGULER;
 
-    const masterTitle = `Tiktok & Tokopedia ${data.activeBrandLabel} — Semua "To ship" (Total: ${rtsAll.total} · Sudah RTS: ${rtsAll.rtsDone} | Belum RTS: ${rtsAll.rtsPending})`;
+    const masterTitle = `${cfg.masterChannelPrefix(data.activeBrandLabel)} — Semua "${cfg.openStatusLabel}" (Total: ${rtsAll.total} · Sudah RTS: ${rtsAll.rtsDone} | Belum RTS: ${rtsAll.rtsPending})`;
     const instantTitle = `Instant (Total: ${rtsInst.total} · Sudah RTS: ${rtsInst.rtsDone} | Belum RTS: ${rtsInst.rtsPending})`;
     const sameDayTitle = `Same Day (Total: ${rtsSd.total} · Sudah RTS: ${rtsSd.rtsDone} | Belum RTS: ${rtsSd.rtsPending})`;
     const regulerTitle = `Reguler (Total: ${rtsReg.total} · Sudah RTS: ${rtsReg.rtsDone} | Belum RTS: ${rtsReg.rtsPending})`;
@@ -1156,7 +1372,7 @@
       { col: 'D', text: 'Warehouse' },
       { col: 'E', text: 'Tipe Pengiriman' },
       { col: 'F', text: 'Date' },
-      { col: 'G', text: 'RTS Time' },
+      { col: 'G', text: cfg.rtsColumnLabel },
       { col: 'H', text: 'Status RTS' }
     ];
     const instantHeaders = [
@@ -1164,7 +1380,7 @@
       { col: 'K', text: 'Resi' },
       { col: 'L', text: 'Warehouse' },
       { col: 'M', text: 'Date' },
-      { col: 'N', text: 'RTS Time (Instant)' },
+      { col: 'N', text: `${cfg.rtsColumnLabel} (Instant)` },
       { col: 'O', text: 'Status RTS' }
     ];
     const sameDayHeaders = [
@@ -1172,7 +1388,7 @@
       { col: 'R', text: 'Resi' },
       { col: 'S', text: 'Warehouse' },
       { col: 'T', text: 'Date' },
-      { col: 'U', text: 'RTS Time (Same Day)' },
+      { col: 'U', text: `${cfg.rtsColumnLabel} (Same Day)` },
       { col: 'V', text: 'Status RTS' }
     ];
     const regulerHeaders = [
@@ -1180,7 +1396,7 @@
       { col: 'Y', text: 'Resi' },
       { col: 'Z', text: 'Warehouse' },
       { col: 'AA', text: 'Date' },
-      { col: 'AB', text: 'RTS Time (Reguler)' },
+      { col: 'AB', text: `${cfg.rtsColumnLabel} (Reguler)` },
       { col: 'AC', text: 'Status RTS' }
     ];
 
@@ -1199,7 +1415,7 @@
     if (data.nomerPesananList.length === 0) {
       ws.mergeCells('B3:H3');
       const emptyCell = ws.getCell('B3');
-      emptyCell.value = 'Tidak ada pesanan "To ship" pada rentang tanggal ini.';
+      emptyCell.value = `Tidak ada pesanan "${cfg.openStatusLabel}" pada rentang tanggal ini.`;
       emptyCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF666666' } };
       emptyCell.alignment = { horizontal: 'center' };
       emptyCell.border = THIN_BORDER;
@@ -1233,7 +1449,7 @@
         cDt.border = THIN_BORDER;
         cDt.alignment = { horizontal: 'center' };
 
-        writeExcelRtsCells(ws, `G${r}`, `H${r}`, ord.rtsTs);
+        writeExcelRtsCells(ws, `G${r}`, `H${r}`, ord);
       });
     }
 
@@ -1257,7 +1473,7 @@
           if (idx === 0 || idx === 1 || idx === 3) cell.numFmt = '@';
           if (idx === 3) cell.alignment = { horizontal: 'center' };
         });
-        writeExcelRtsCells(ws, `${headers[4].col}${row}`, `${headers[5].col}${row}`, order.rtsTs);
+        writeExcelRtsCells(ws, `${headers[4].col}${row}`, `${headers[5].col}${row}`, order);
       });
     }
 
@@ -1265,6 +1481,7 @@
     writeCategoryOrders(data.ordersByType['SAME DAY'], sameDayHeaders, 'Same Day');
     writeCategoryOrders(data.ordersByType.REGULER, regulerHeaders, 'Reguler');
 
+    const rtsColWidth = data.platform === 'shopee' ? 28 : 21;
     ws.columns = [
       { width: 4 },  // A
       { width: 24 }, // B Invoice
@@ -1272,34 +1489,35 @@
       { width: 22 }, // D Warehouse
       { width: 16 }, // E Tipe
       { width: 13 }, // F Date
-      { width: 21 }, // G RTS Time
+      { width: rtsColWidth }, // G RTS Time / Atur Kirim
       { width: 13 }, // H Status RTS
       { width: 3 },  // I spacer
       { width: 24 }, // J Instant ID
       { width: 26 }, // K Resi
       { width: 22 }, // L Warehouse
       { width: 13 }, // M Date
-      { width: 21 }, // N RTS Time (Instant)
+      { width: rtsColWidth }, // N RTS Time (Instant)
       { width: 13 }, // O Status RTS
       { width: 3 },  // P spacer
       { width: 24 }, // Q Same Day ID
       { width: 26 }, // R Resi
       { width: 22 }, // S Warehouse
       { width: 13 }, // T Date
-      { width: 21 }, // U RTS Time (Same Day)
+      { width: rtsColWidth }, // U RTS Time (Same Day)
       { width: 13 }, // V Status RTS
       { width: 3 },  // W spacer
       { width: 24 }, // X Reguler ID
       { width: 26 }, // Y Resi
       { width: 22 }, // Z Warehouse
       { width: 13 }, // AA Date
-      { width: 21 }, // AB RTS Time (Reguler)
+      { width: rtsColWidth }, // AB RTS Time (Reguler)
       { width: 13 }  // AC Status RTS
     ];
   }
 
   function buildSheetBacklogTiktok(wb, data) {
-    const ws = wb.addWorksheet('BACK LOG TIKTOK');
+    const cfg = getPageConfig(data.platform);
+    const ws = wb.addWorksheet(cfg.backlogSheetName);
     const types = ['INSTANT', 'SAME DAY', 'REGULER'];
     const typeFill = { INSTANT: 'FFD0E0E3', 'SAME DAY': 'FFFFF2CC', REGULER: 'FFEFEFEF' };
     const statusFill = { 'on process': 'FFFFF2CC', done: 'FFD9EAD3', dibatalkan: 'FFF4CCCC' };
@@ -1347,7 +1565,7 @@
 
     writeSectionLabel(
       1, 14,
-      `BACK LOG TIKTOK — ${data.activeBrandLabel} | Tanggal Hari Ini (WIB): ${data.todayWibFullId}`,
+      `${cfg.backlogSheetName} — ${data.activeBrandLabel} | Tanggal Hari Ini (WIB): ${data.todayWibFullId}`,
       'FFD9EAD3',
       { size: 11, bold: true, italic: false }
     );
@@ -1585,10 +1803,13 @@
 
     const statusColumns = [
       [2, 2, 'Tanggal Pesanan'], [3, 4, 'Kelompok'], [5, 6, 'Invoice'],
-      [7, 8, 'Gudang'], [9, 9, 'Tipe'], [10, 11, 'RTS Time'],
+      [7, 8, 'Gudang'], [9, 9, 'Tipe'], [10, 11, cfg.rtsColumnLabel],
       [12, 12, 'Status RTS'], [13, 14, 'Status / Substatus']
     ];
-    const writeStatusRow = (r, values, isHeader, rtsTimestamp) => {
+    const writeStatusRow = (r, values, isHeader, orderObj) => {
+      const rtsTimestamp = orderObj?.rtsTs || null;
+      const isReady = Boolean(orderObj?.isRtsReady || rtsTimestamp);
+      const rtsLabel = orderObj?.rtsDisplayLabel || (rtsTimestamp ? rtsTimestamp.dateTimeDisplay : 'Belum RTS');
       statusColumns.forEach(([first, last], i) => {
         if (first !== last) ws.mergeCells(r, first, r, last);
         const cell = ws.getCell(r, first);
@@ -1597,16 +1818,19 @@
             cell.value = new Date(rtsTimestamp.epochMs);
             cell.numFmt = 'dd/mm/yyyy hh:mm:ss';
             cell.font = { name: 'Arial', size: 10 };
+          } else if (isReady) {
+            cell.value = rtsLabel;
+            cell.font = { name: 'Arial', size: 10, color: { argb: 'FF245747' } };
           } else {
             cell.value = 'Belum RTS';
             cell.font = { name: 'Arial', size: 10, italic: true, color: { argb: 'FF7B4E1E' } };
           }
           cell.alignment = { horizontal: 'center', vertical: 'middle' };
         } else if (!isHeader && i === 6) {
-          cell.value = rtsTimestamp ? 'Sudah RTS' : 'Belum RTS';
-          cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: rtsTimestamp ? 'FF245747' : 'FF7B4E1E' } };
+          cell.value = isReady ? 'Sudah RTS' : 'Belum RTS';
+          cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: isReady ? 'FF245747' : 'FF7B4E1E' } };
           cell.alignment = { horizontal: 'center', vertical: 'middle' };
-          for (let c = first; c <= last; c++) ws.getCell(r, c).fill = fillSolid(rtsTimestamp ? 'FFE2EFDA' : 'FFFFF2CC');
+          for (let c = first; c <= last; c++) ws.getCell(r, c).fill = fillSolid(isReady ? 'FFE2EFDA' : 'FFFFF2CC');
         } else {
           cell.value = values[i];
           if (isHeader) {
@@ -1638,7 +1862,7 @@
             block.dateSlash, block.groupLabel,
             String(order.orderId), order.warehouseName, order.deliveryCategory,
             null, null, statusCombined
-          ], false, order.rtsTs);
+          ], false, order);
         }
       }
       if (row === sectionFirstRow) writeSectionLabel(row++, 14, 'Belum ada pesanan terbuka yang tercatat.');
@@ -1647,6 +1871,7 @@
   }
 
   function buildSheetRekapBacklog(wb, data) {
+    const cfg = getPageConfig(data.platform);
     const ws = wb.addWorksheet('Backlog');
     const blocks = data.brandSummaries.length > 0
       ? data.brandSummaries
@@ -1664,7 +1889,7 @@
       });
     };
 
-    writeInfoBanner(1, `REKAP BACKLOG MARKETPLACE — ${data.activeBrandLabel}`, 'FFD9EAD3', { size: 11, bold: true });
+    writeInfoBanner(1, `${cfg.rekapBannerTitle} — ${data.activeBrandLabel}`, 'FFD9EAD3', { size: 11, bold: true });
     writeInfoBanner(
       2,
       `Tanggal Hari Ini (WIB): ${data.todayWibFullId}  |  Periode Rekap (H-2 s/d H): ${data.periodLabel}  |  Waktu Data Ekspor: ${data.latestExportLabel} WIB  |  Waktu Unduh: ${data.downloadTimeLabel || '-'}`,
@@ -1672,7 +1897,7 @@
     );
     writeInfoBanner(
       3,
-      `Penjelasan: H-2 & H-1 = Backlog (pesanan 2 hari ke belakang belum terkirim)  |  H = ${data.isRefToday ? 'Pesanan Hari Ini' : 'Pesanan Hari Acuan'} (${data.refDateSlash})  |  Sudah RTS = sudah ada RTS Time  |  Belum RTS = belum diproses RTS`,
+      `Penjelasan: H-2 & H-1 = Backlog (pesanan 2 hari ke belakang belum terkirim)  |  H = ${data.isRefToday ? 'Pesanan Hari Ini' : 'Pesanan Hari Acuan'} (${data.refDateSlash})  |  ${cfg.rtsHint}`,
       'FFFFF9E6'
     );
     ws.getRow(1).height = 24;
@@ -1711,8 +1936,8 @@
       [
         { col: 'B', text: 'Date', fill: 'FFD9EAD3' },
         { col: 'C', text: 'Keterangan', fill: 'FFD9EAD3' },
-        { col: 'D', text: `Tiktok ${brand} & Tokopedia ${brand} JKT`, fill: 'FFD9EAD3' },
-        { col: 'E', text: `Tiktok ${brand} & Tokopedia ${brand} SBY`, fill: 'FFD9EAD3' },
+        { col: 'D', text: cfg.warehouseColLabel(brand, 'JKT'), fill: 'FFD9EAD3' },
+        { col: 'E', text: cfg.warehouseColLabel(brand, 'SBY'), fill: 'FFD9EAD3' },
         { col: 'F', text: 'Instant', fill: 'FFD0E0E3' },
         { col: 'G', text: 'Same Day', fill: 'FFFFF2CC' },
         { col: 'H', text: 'Reguler', fill: 'FFEFEFEF' },
@@ -1861,7 +2086,7 @@
     if (data.toShipOlderThanH2.length > 0) {
       writeInfoBanner(
         nextRow,
-        `Catatan: Ditemukan ${data.toShipOlderThanH2.length} pesanan berstatus "To ship" yang dibuat lebih lama dari H-2 (< ${formatDateSlash(data.checkDates[0])}).`,
+        `Catatan: Ditemukan ${data.toShipOlderThanH2.length} pesanan berstatus "${cfg.openStatusLabel}" yang dibuat lebih lama dari H-2 (< ${formatDateSlash(data.checkDates[0])}).`,
         'FFFFF2CC',
         { italic: true }
       );
@@ -1892,7 +2117,7 @@
       ...data,
       downloadTimeLabel: `${downloadWib.dateSlash} ${downloadWib.timeColon} WIB`
     };
-    const filename = getOutputExcelFilename(downloadNowMs);
+    const filename = getOutputExcelFilename(downloadNowMs, data.platform);
     const btnDownloadLabel = document.getElementById('downloadFileNamePreview');
     if (btnDownloadLabel) btnDownloadLabel.textContent = filename;
 
@@ -1958,26 +2183,27 @@
   function copyNomerPesananTsv() {
     const data = state.computed;
     if (!data) return;
+    const cfg = getPageConfig(data.platform);
     const instantOrders = data.ordersByType.INSTANT;
     const sameDayOrders = data.ordersByType['SAME DAY'];
     const regulerOrders = data.ordersByType.REGULER;
     const maxLen = Math.max(data.nomerPesananList.length, instantOrders.length, sameDayOrders.length, regulerOrders.length);
     const rows = [
       [
-        `Tiktok & Tokopedia ${data.activeBrandLabel}`, '', '', '', '', '', '', '',
+        cfg.masterChannelPrefix(data.activeBrandLabel), '', '', '', '', '', '', '',
         'Instant', '', '', '', '', '', '',
         'Same Day', '', '', '', '', '', '',
         'Reguler', '', '', '', '', ''
       ],
       [
-        'Invoice', 'Resi', 'Warehouse', 'Tipe Pengiriman', 'Date', 'RTS Time', 'Status RTS', '',
-        'Instant ID', 'Resi', 'Warehouse', 'Date', 'RTS Time (Instant)', 'Status RTS', '',
-        'Same Day ID', 'Resi', 'Warehouse', 'Date', 'RTS Time (Same Day)', 'Status RTS', '',
-        'Reguler ID', 'Resi', 'Warehouse', 'Date', 'RTS Time (Reguler)', 'Status RTS'
+        'Invoice', 'Resi', 'Warehouse', 'Tipe Pengiriman', 'Date', cfg.rtsColumnLabel, 'Status RTS', '',
+        'Instant ID', 'Resi', 'Warehouse', 'Date', `${cfg.rtsColumnLabel} (Instant)`, 'Status RTS', '',
+        'Same Day ID', 'Resi', 'Warehouse', 'Date', `${cfg.rtsColumnLabel} (Same Day)`, 'Status RTS', '',
+        'Reguler ID', 'Resi', 'Warehouse', 'Date', `${cfg.rtsColumnLabel} (Reguler)`, 'Status RTS'
       ]
     ];
-    const fmtRtsTime = (ord) => (ord ? (ord.rtsTs?.dateTimeDisplay ?? 'Belum RTS') : '');
-    const fmtRtsStatus = (ord) => (ord ? (ord.rtsTs ? 'Sudah RTS' : 'Belum RTS') : '');
+    const fmtRtsTime = (ord) => (ord ? (ord.rtsDisplayLabel || ord.rtsTs?.dateTimeDisplay || 'Belum RTS') : '');
+    const fmtRtsStatus = (ord) => (ord ? (ord.isRtsReady ? 'Sudah RTS' : 'Belum RTS') : '');
     for (let i = 0; i < maxLen; i++) {
       const m = data.nomerPesananList[i];
       const inst = instantOrders[i];
@@ -2038,7 +2264,8 @@
       });
     });
 
-    copyTsvToClipboard([rDate, rHour, rInst, rSame, rReg, rPending], 'Tabel Atas BACK LOG TIKTOK');
+    const cfg = getPageConfig(data.platform);
+    copyTsvToClipboard([rDate, rHour, rInst, rSame, rReg, rPending], `Tabel Atas ${cfg.backlogSheetName}`);
   }
 
   // ==================== UI RENDERING ====================
@@ -2072,7 +2299,78 @@
     }, 3500);
   }
 
+  function updatePageNavBadges() {
+    const map = {
+      tiktok: document.getElementById('navCountTiktok'),
+      shopee: document.getElementById('navCountShopee')
+    };
+    Object.entries(map).forEach(([pageId, badgeEl]) => {
+      if (!badgeEl) return;
+      const count = pagesState[pageId].files.length;
+      badgeEl.textContent = String(count);
+      badgeEl.hidden = count === 0;
+    });
+  }
+
+  function applyPageChrome() {
+    const cfg = getPageConfig(activePage);
+    document.querySelectorAll('.page-nav-btn').forEach((btn) => {
+      const isAct = btn.getAttribute('data-page') === activePage;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-current', isAct ? 'page' : 'false');
+    });
+
+    const setText = (id, txt) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = txt;
+    };
+    const setHtml = (id, html) => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = html;
+    };
+
+    setText('uploadChannelLabel', cfg.channelLabel);
+    setHtml('uploadTitle', cfg.heroTitleHtml);
+    setText('uploadIntroDesc', cfg.heroSubtitle);
+    setText('dropZoneTitle', cfg.dropTitle);
+    setText('dropZoneSubtitle', cfg.dropSubtitle);
+    setText('guideHeading', cfg.guideHeading);
+    setText('guideStep1Title', cfg.step1Title);
+    setHtml('guideStep1Desc', cfg.step1DescHtml);
+    setText('guideStep2Title', cfg.step2Title);
+    setText('guideStep2Desc', cfg.step2Desc);
+    setText('guideStep3Title', cfg.step3Title);
+    setText('guideStep3Desc', cfg.step3Desc);
+    setText('refDateSubNote', cfg.refDateNote);
+    setText('optExport2Sheet', cfg.opt2SheetLabel);
+    setText('tabLabelBacklogChannel', cfg.backlogTabLabel);
+
+    const selExportFormat = document.getElementById('selExportFormat');
+    if (selExportFormat) selExportFormat.value = state.exportFormat;
+
+    updatePageNavBadges();
+  }
+
+  function setActivePage(pageId, { updateHash = true } = {}) {
+    const normalized = pageId === 'shopee' ? 'shopee' : 'tiktok';
+    activePage = normalized;
+    state = pagesState[normalized];
+    if (updateHash && typeof window !== 'undefined' && window.history && window.location) {
+      const targetHash = `#${normalized}`;
+      if (window.location.hash !== targetHash) {
+        try {
+          window.history.replaceState(null, '', targetHash);
+        } catch (_) {
+          // ignore sandbox history errors
+        }
+      }
+    }
+    applyPageChrome();
+    refreshAll();
+  }
+
   function renderFileList() {
+    updatePageNavBadges();
     const container = document.getElementById('uploadedFilesSection');
     if (!container) return;
     if (state.files.length === 0) {
@@ -2219,6 +2517,7 @@
     document.getElementById('kpiDeliveryBreakdown').textContent =
       `Instant: ${sum.totals.INSTANT} · Same Day: ${sum.totals['SAME DAY']} · Reguler: ${sum.totals.REGULER}`;
 
+    const cfg = getPageConfig(data.platform);
     // Older than H-2 alert banner
     const olderBanner = document.getElementById('olderWarningBanner');
     if (data.toShipOlderThanH2.length > 0) {
@@ -2228,7 +2527,7 @@
           ${UI_ICONS.alert}
           <div>
             <strong>Perhatian:</strong> Ditemukan <strong>${data.toShipOlderThanH2.length}</strong> pesanan berstatus
-            <code>To ship</code> yang dibuat lebih lama dari 2 hari ke belakang (&lt; ${escapeHtml(formatDateSlash(data.checkDates[0]))}).
+            <code>${escapeHtml(cfg.openStatusLabel)}</code> yang dibuat lebih lama dari 2 hari ke belakang (&lt; ${escapeHtml(formatDateSlash(data.checkDates[0]))}).
           </div>
         </div>
         <label class="checkbox-inline">
@@ -2277,13 +2576,15 @@
     return `<span class="type-badge ${cls}">${escapeHtml(category)}</span>`;
   }
 
-  function renderRtsStatusBadge(rtsTs) {
-    return rtsTs
+  function renderRtsStatusBadge(orderOrReady) {
+    const ready = typeof orderOrReady === 'boolean' ? orderOrReady : Boolean(orderOrReady?.isRtsReady || orderOrReady?.rtsTs);
+    return ready
       ? '<span class="rts-badge rts-done">Sudah RTS</span>'
       : '<span class="rts-badge rts-pending">Belum RTS</span>';
   }
 
   function renderTabNomerPesanan(container, data) {
+    const cfg = getPageConfig(data.platform);
     const q = state.searchQuery.trim().toLowerCase();
     const matchOrder = (o) =>
       !q ||
@@ -2291,7 +2592,8 @@
       o.trackingId.toLowerCase().includes(q) ||
       o.warehouseName.toLowerCase().includes(q) ||
       o.deliveryCategory.toLowerCase().includes(q) ||
-      (o.rtsTs ? 'sudah rts' : 'belum rts').includes(q) ||
+      (o.isRtsReady ? 'sudah rts' : 'belum rts').includes(q) ||
+      (o.rtsDisplayLabel || '').toLowerCase().includes(q) ||
       o.dateSlash.includes(q);
 
     const filteredMain = data.nomerPesananList.filter(matchOrder);
@@ -2301,7 +2603,7 @@
 
     const mainRowsHtml =
       filteredMain.length === 0
-        ? `<tr><td colspan="8" class="empty-cell">Tidak ada pesanan "To ship" pada rentang tanggal ini.</td></tr>`
+        ? `<tr><td colspan="8" class="empty-cell">Tidak ada pesanan "${escapeHtml(cfg.openStatusLabel)}" pada rentang tanggal ini.</td></tr>`
         : filteredMain
             .map(
               (o, i) => `
@@ -2312,8 +2614,8 @@
             <td><span class="wh-badge wh-${o.warehouseRegion.toLowerCase()}">${escapeHtml(o.warehouseName)}</span></td>
             <td class="text-center">${renderTypeBadge(o.deliveryCategory)}</td>
             <td class="text-center">${escapeHtml(o.dateSlash)}</td>
-            <td class="mono text-center">${escapeHtml(o.rtsTs?.dateTimeDisplay ?? 'Belum RTS')}</td>
-            <td class="text-center">${renderRtsStatusBadge(o.rtsTs)}</td>
+            <td class="mono text-center">${escapeHtml(o.rtsDisplayLabel || o.rtsTs?.dateTimeDisplay || 'Belum RTS')}</td>
+            <td class="text-center">${renderRtsStatusBadge(o)}</td>
           </tr>`
             )
             .join('');
@@ -2325,8 +2627,8 @@
             <td class="mono">${escapeHtml(o.trackingId || '-')}</td>
             <td>${escapeHtml(o.warehouseName)}</td>
             <td class="text-center">${escapeHtml(o.dateSlash)}</td>
-            <td class="mono text-center">${escapeHtml(o.rtsTs?.dateTimeDisplay ?? 'Belum RTS')}</td>
-            <td class="text-center">${renderRtsStatusBadge(o.rtsTs)}</td>
+            <td class="mono text-center">${escapeHtml(o.rtsDisplayLabel || o.rtsTs?.dateTimeDisplay || 'Belum RTS')}</td>
+            <td class="text-center">${renderRtsStatusBadge(o)}</td>
           </tr>`).join('');
 
       return `
@@ -2343,7 +2645,7 @@
                   <th>Resi</th>
                   <th>Warehouse</th>
                   <th>Date</th>
-                  <th>RTS Time</th>
+                  <th>${escapeHtml(cfg.rtsColumnLabel)}</th>
                   <th>Status RTS</th>
                 </tr>
               </thead>
@@ -2420,7 +2722,7 @@
       <div class="split-sheet-grid">
         <div class="sheet-box">
           <div class="sheet-box-title green-hdr">
-            <span>Tiktok &amp; Tokopedia ${escapeHtml(data.activeBrandLabel)} — Semua "To ship" (${filteredMain.length})</span>
+            <span>${escapeHtml(cfg.masterChannelPrefix(data.activeBrandLabel))} — Semua "${escapeHtml(cfg.openStatusLabel)}" (${filteredMain.length})</span>
             <small>Sudah RTS: ${rts.rtsDone} | Belum RTS: ${rts.rtsPending} · Kolom B – H</small>
           </div>
           <div class="table-scroll">
@@ -2433,7 +2735,7 @@
                   <th>Warehouse</th>
                   <th>Tipe</th>
                   <th>Date</th>
-                  <th>RTS Time</th>
+                  <th>${escapeHtml(cfg.rtsColumnLabel)}</th>
                   <th>Status RTS</th>
                 </tr>
               </thead>
@@ -2467,6 +2769,7 @@
   }
 
   function renderTabBacklogTiktok(container, data) {
+    const cfg = getPageConfig(data.platform);
     const blocks = data.tiktokDailyBlocks;
     const types = ['INSTANT', 'SAME DAY', 'REGULER'];
     const typeHeadingClass = { INSTANT: 'hdr-cyan', 'SAME DAY': 'hdr-yellow', REGULER: 'hdr-gray' };
@@ -2537,8 +2840,8 @@
             <td class="mono">${escapeHtml(order.orderId)}</td>
             <td>${escapeHtml(order.warehouseName)}</td>
             <td class="text-center">${renderTypeBadge(order.deliveryCategory)}</td>
-            <td class="mono text-center">${escapeHtml(order.rtsTs?.dateTimeDisplay ?? 'Belum RTS')}</td>
-            <td class="text-center">${renderRtsStatusBadge(order.rtsTs)}</td>
+            <td class="mono text-center">${escapeHtml(order.rtsDisplayLabel || order.rtsTs?.dateTimeDisplay || 'Belum RTS')}</td>
+            <td class="text-center">${renderRtsStatusBadge(order)}</td>
             <td>${escapeHtml(order.orderStatus)}</td>
             <td>${escapeHtml(order.orderSubstatus || '-')}</td>
           </tr>`))
@@ -2613,7 +2916,7 @@
     container.innerHTML = `
       <div class="panel-toolbar">
         <div class="toolbar-left">
-          <span class="sheet-tag">Sheet 2 · BACK LOG TIKTOK</span>
+          <span class="sheet-tag">Sheet 2 · ${escapeHtml(cfg.backlogSheetName)}</span>
           <span class="hint-text">${TIKTOK_TOMORROW_REMINDER}</span>
         </div>
         <div class="toolbar-right">
@@ -2642,7 +2945,7 @@
 
       <div class="sheet-box" style="margin-bottom: 18px;">
         <div class="sheet-box-title green-hdr">
-          <span>Ringkasan Multi-Hari BACK LOG TIKTOK (${escapeHtml(blocks[0].dateShort)} – ${escapeHtml(blocks[blocks.length - 1].dateShort)})</span>
+          <span>Ringkasan Multi-Hari ${escapeHtml(cfg.backlogSheetName)} (${escapeHtml(blocks[0].dateShort)} – ${escapeHtml(blocks[blocks.length - 1].dateShort)})</span>
           <small>Jam pengecekan WIB · termasuk carryover belum terkirim</small>
         </div>
         <div class="table-scroll">
@@ -2740,7 +3043,7 @@
                 <th>Invoice</th>
                 <th>Gudang</th>
                 <th class="text-center">Tipe</th>
-                <th class="text-center">RTS Time</th>
+                <th class="text-center">${escapeHtml(cfg.rtsColumnLabel)}</th>
                 <th class="text-center">Status RTS</th>
                 <th>Status</th>
                 <th>Substatus</th>
@@ -2770,6 +3073,7 @@
   }
 
   function renderTabRekapBacklog(container, data) {
+    const cfg = getPageConfig(data.platform);
     const blocks = data.brandSummaries.length > 0
       ? data.brandSummaries
       : [{ brand: data.activeBrandLabel, ...data.activeSummary }];
@@ -2816,8 +3120,8 @@
               <tr>
                 <th class="hdr-green text-center">Date</th>
                 <th class="hdr-green text-center">Keterangan</th>
-                <th class="hdr-green text-center">Tiktok ${escapeHtml(brand)} &amp; Tokopedia ${escapeHtml(brand)} JKT</th>
-                <th class="hdr-green text-center">Tiktok ${escapeHtml(brand)} &amp; Tokopedia ${escapeHtml(brand)} SBY</th>
+                <th class="hdr-green text-center">${escapeHtml(cfg.warehouseColLabel(brand, 'JKT'))}</th>
+                <th class="hdr-green text-center">${escapeHtml(cfg.warehouseColLabel(brand, 'SBY'))}</th>
                 <th class="hdr-cyan text-center">Instant</th>
                 <th class="hdr-yellow text-center">Same Day</th>
                 <th class="hdr-gray text-center">Reguler</th>
@@ -2889,7 +3193,7 @@
           <span>Update File: <strong>${escapeHtml(data.latestExportLabel)} WIB</strong></span>
         </div>
         <div class="info-explain-row">
-          <span><strong>Backlog (H-2 &amp; H-1):</strong> pesanan 2 hari ke belakang yang masih perlu dikirim · <strong>${data.isRefToday ? 'Pesanan Hari Ini' : 'Pesanan Hari Acuan'} (H):</strong> pesanan tanggal ${escapeHtml(data.refDateSlash)} · <strong>Sudah RTS / Belum RTS:</strong> status kelengkapan RTS Time per pesanan.</span>
+          <span><strong>Backlog (H-2 &amp; H-1):</strong> pesanan 2 hari ke belakang yang masih perlu dikirim · <strong>${data.isRefToday ? 'Pesanan Hari Ini' : 'Pesanan Hari Acuan'} (H):</strong> pesanan tanggal ${escapeHtml(data.refDateSlash)} · <strong>${escapeHtml(cfg.rtsHintUi)}</strong></span>
         </div>
       </div>
 
@@ -2928,6 +3232,7 @@
     if (!fileList || fileList.length === 0) return;
     let loadedCount = 0;
     let duplicateCount = 0;
+    let switchedToPage = null;
 
     for (const file of Array.from(fileList)) {
       try {
@@ -2935,7 +3240,10 @@
         const crypto = globalThis.crypto?.subtle;
         const digest = crypto ? await crypto.digest('SHA-256', buf).catch(() => null) : null;
         const fileSignature = { hashed: digest !== null, bytes: new Uint8Array(digest ?? buf) };
-        const duplicate = state.files.some((entry) => {
+        const parsed = parseWorkbookBuffer(buf, file.name, undefined, activePage);
+        const targetPage = parsed.platform === 'shopee' ? 'shopee' : 'tiktok';
+        const targetState = pagesState[targetPage];
+        const duplicate = targetState.files.some((entry) => {
           const existing = entry.fileSignature;
           return entry.name === file.name && existing?.hashed === fileSignature.hashed &&
             existing.bytes.length === fileSignature.bytes.length &&
@@ -2945,10 +3253,13 @@
           duplicateCount++;
           continue;
         }
-        const parsed = parseWorkbookBuffer(buf, file.name);
         parsed.fileSignature = fileSignature;
-        state.files.push(parsed);
+        targetState.files.push(parsed);
+        targetState.autoRefDate = true;
         loadedCount++;
+        if (targetPage !== activePage) {
+          switchedToPage = targetPage;
+        }
       } catch (err) {
         console.error(err);
         showToast(`Gagal membaca "${file.name}": ${err.message}`, true);
@@ -2956,9 +3267,14 @@
     }
 
     if (loadedCount > 0) {
-      state.autoRefDate = true;
-      refreshAll();
-      showToast(`${loadedCount} file berhasil diproses! Mengecek otomatis H-2 s/d H.`);
+      if (switchedToPage) {
+        setActivePage(switchedToPage);
+        const cfg = getPageConfig(switchedToPage);
+        showToast(`File terdeteksi sebagai template ${cfg.navLabel}. Otomatis berpindah ke menu ${cfg.navLabel} (${loadedCount} file dimuat).`);
+      } else {
+        refreshAll();
+        showToast(`${loadedCount} file berhasil diproses! Mengecek otomatis H-2 s/d H.`);
+      }
     } else if (duplicateCount > 0) {
       showToast(`${duplicateCount} file sudah dimuat.`);
     }
@@ -2973,6 +3289,22 @@
     const inputRefDate = document.getElementById('inputRefDate');
     const selExportFormat = document.getElementById('selExportFormat');
     const btnDownloadExcel = document.getElementById('btnDownloadExcel');
+
+    document.querySelectorAll('.page-nav-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextPage = btn.getAttribute('data-page');
+        if (nextPage && nextPage !== activePage) {
+          setActivePage(nextPage);
+        }
+      });
+    });
+
+    const initialHash = typeof window !== 'undefined' && window.location ? window.location.hash.replace(/^#/, '').toLowerCase() : '';
+    if (initialHash === 'shopee' || initialHash === 'tiktok') {
+      activePage = initialHash;
+      state = pagesState[initialHash];
+    }
+    applyPageChrome();
 
     btnPickFile.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -3028,6 +3360,15 @@
         if (state.computed) renderActiveTabContent(computeBacklogData());
       });
     });
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('hashchange', () => {
+        const nextHash = window.location.hash.replace(/^#/, '').toLowerCase();
+        if ((nextHash === 'shopee' || nextHash === 'tiktok') && nextHash !== activePage) {
+          setActivePage(nextHash, { updateHash: false });
+        }
+      });
+    }
 
     document.addEventListener('visibilitychange', refreshTiktokDate);
     setInterval(refreshTiktokDate, 10_000);

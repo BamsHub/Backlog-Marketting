@@ -62,8 +62,72 @@ code {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 12px 18px;
   padding-block: 12px;
+}
+
+.pages-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--quiet);
+  max-width: 100%;
+}
+
+.page-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 6px 13px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.page-nav-btn:hover {
+  color: var(--ink);
+  background: #e9efe9;
+}
+
+.page-nav-btn.active {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+  box-shadow: 0 2px 8px #244c3e26;
+}
+
+.page-nav-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.page-nav-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #dce7df;
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.page-nav-btn.active .page-nav-count {
+  background: #ffffff2e;
+  color: #fff;
 }
 
 .brand-block, .privacy-note {
@@ -688,6 +752,8 @@ code {
 
 @media (max-width: 700px) {
   .header-inner { min-height: 64px; }
+  .pages-nav { order: 3; width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .page-nav-btn { justify-content: center; padding: 6px 8px; font-size: 12.5px; }
   .upload-layout, .steps-grid, .rts-summary-grid { grid-template-columns: minmax(0, 1fr); }
   .upload-intro { max-width: none; }
   .intro-break { display: none; }
@@ -710,7 +776,7 @@ code {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .drop-zone, .btn-primary, .btn-download, .btn-secondary, .btn-mini, .btn-icon-remove, .toast {
+  .drop-zone, .btn-primary, .btn-download, .btn-secondary, .btn-mini, .btn-icon-remove, .page-nav-btn, .toast {
     transition: none;
   }
 }
