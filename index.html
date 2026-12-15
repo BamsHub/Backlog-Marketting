@@ -3,44 +3,36 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Aplikasi Backlog Order TikTok — Enesis</title>
+  <meta name="theme-color" content="#f7f7f2" />
+  <title>Backlog Marketting</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header class="app-header">
     <div class="header-inner">
       <div class="brand-block">
-        <div class="brand-logo">📦</div>
-        <div>
-          <h1>Aplikasi Backlog Order TikTok &amp; Tokopedia</h1>
-          <p>Membaca template Excel TikTok (<code>OrderSKUList</code>) · Output <strong>Backlog Enesis</strong> &amp; <strong>BACK LOG TIKTOK</strong></p>
-        </div>
+        <span class="brand-logo" aria-hidden="true">📦</span>
+        <h1>Backlog Marketting</h1>
       </div>
-      <div class="header-badges">
-        <span class="pill-badge pill-local">🔒 Jalan di Lokal (Offline)</span>
-        <span class="pill-badge pill-h2">📅 Backlog &amp; reminder gudang</span>
-      </div>
+      <span class="privacy-note"><span aria-hidden="true">🔒</span> File diproses di browser</span>
     </div>
   </header>
 
   <main class="container">
     <!-- UPLOAD ZONE -->
-    <section class="upload-card">
-      <div id="dropZone" class="drop-zone">
-        <input
-          type="file"
-          id="fileInput"
-          accept=".xlsx,.xls,.csv"
-          multiple
-          hidden
-        />
-        <div class="drop-icon">📊</div>
-        <div class="drop-title">Tarik &amp; Lepas File Excel Order TikTok di Sini</div>
-        <div class="drop-subtitle">
-          Mendukung satu atau beberapa file <code>All order-*.xlsx</code> / <code>.csv</code> langsung dari TikTok Seller Center (otomatis menyaring pesanan yang akan dikirim / <strong>To ship</strong>)
+    <section class="upload-card" aria-labelledby="uploadTitle">
+      <div class="upload-layout">
+        <div class="upload-intro">
+          <p class="upload-channel">TikTok Shop &amp; Tokopedia</p>
+          <h2 id="uploadTitle">Rekap pesanan<br class="intro-break" /> untuk gudang</h2>
+          <p>Lihat pesanan yang masih perlu dikirim, cek prioritas Instant dan Same Day, lalu unduh rekap Excel.</p>
         </div>
-        <div class="drop-actions">
-          <button type="button" id="btnPickFile" class="btn-primary">📂 Pilih File Excel TikTok</button>
+        <div id="dropZone" class="drop-zone">
+          <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" multiple hidden />
+          <span class="drop-icon" aria-hidden="true">📂</span>
+          <p class="drop-title">Tarik file pesanan ke sini</p>
+          <p class="drop-subtitle">Bisa pilih beberapa file sekaligus (.xlsx, .xls, atau .csv).</p>
+          <button type="button" id="btnPickFile" class="btn-primary">Pilih file pesanan</button>
         </div>
       </div>
 
@@ -49,27 +41,27 @@
 
     <!-- EMPTY STATE GUIDE -->
     <section id="emptyState" class="empty-guide">
-      <h3>Cara Penggunaan Singkat</h3>
+      <h2>Cara pakai</h2>
       <div class="steps-grid">
         <div class="step-item">
-          <div class="step-num">1</div>
+          <span class="step-icon" aria-hidden="true">📥</span>
           <div>
-            <strong>Upload File Order TikTok</strong>
-            <p>Masukkan file Excel hasil export <em>Orders → All Orders / To Ship</em> dari TikTok Seller Center (bisa sekaligus beberapa file).</p>
+            <strong>Ambil file pesanan</strong>
+            <p>Ekspor <em>All Orders</em> atau <em>To Ship</em> dari Seller Center.</p>
           </div>
         </div>
         <div class="step-item">
-          <div class="step-num">2</div>
+          <span class="step-icon" aria-hidden="true">🕒</span>
           <div>
-            <strong>Cek Otomatis 2 Hari ke Belakang</strong>
-            <p>Aplikasi otomatis membaca tanggal acuan <code>H</code> serta mengecek <code>H-2</code> dan <code>H-1</code> untuk semua pesanan <code>To ship</code> (tanpa duplikat SKU).</p>
+            <strong>Cek backlog dan reminder</strong>
+            <p>Backlog TikTok mengikuti tanggal WIB. Jam cek terisi saat waktunya tiba dan data tersedia.</p>
           </div>
         </div>
         <div class="step-item">
-          <div class="step-num">3</div>
+          <span class="step-icon" aria-hidden="true">📋</span>
           <div>
-            <strong>Lihat Tampilan GSheet &amp; Unduh Excel</strong>
-            <p>Unduh file <code>Backlog Enesis (Tanggal).xlsx</code> berisi <strong>Sheet 1: Nomer pesanan</strong> dan <strong>Sheet 2: BACK LOG TIKTOK</strong> (+ Rekap JKT/SBY).</p>
+            <strong>Unduh rekap Excel</strong>
+            <p>Daftar Instant dan Same Day, Backlog TikTok, dan rekap gudang tersedia di satu file.</p>
           </div>
         </div>
       </div>
@@ -80,27 +72,27 @@
       <!-- ACTION & DATE CONTROL BAR -->
       <div class="control-bar">
         <div class="control-group">
-          <label for="inputRefDate" class="ctrl-label">Tanggal Acuan (Hari H):</label>
+          <label for="inputRefDate" class="ctrl-label">Tanggal acuan</label>
           <div class="date-ctrl-row">
             <input type="date" id="inputRefDate" class="date-input" />
             <button type="button" id="btnAutoDate" class="btn-mini" title="Gunakan tanggal terbaru dari file">Otomatis</button>
           </div>
-          <span class="sub-note">Untuk Nomer pesanan dan Rekap. BACK LOG TIKTOK mengikuti tanggal sekarang (WIB).</span>
+          <span class="sub-note">Dipakai di Nomer pesanan dan Rekap. Backlog TikTok memakai tanggal WIB.</span>
         </div>
 
         <div class="export-group">
           <div class="export-format-box">
-            <label for="selExportFormat" class="ctrl-label">Susunan Sheet Output Excel:</label>
+            <label for="selExportFormat" class="ctrl-label">Pilihan sheet Excel</label>
             <select id="selExportFormat" class="format-select">
-              <option value="3sheet" selected>3 sheet: Nomer pesanan + BACK LOG TIKTOK + Backlog</option>
-              <option value="2sheet">2 sheet: Nomer pesanan + BACK LOG TIKTOK</option>
-              <option value="enesis_orig">2 sheet: Backlog + Nomer pesanan</option>
+              <option value="3sheet" selected>3 sheet · Lengkap</option>
+              <option value="2sheet">2 sheet · Pesanan dan TikTok</option>
+              <option value="enesis_orig">2 sheet · Rekap dan pesanan</option>
             </select>
           </div>
           <button type="button" id="btnDownloadExcel" class="btn-download">
-            <span class="dl-icon">⬇️</span>
+            <span class="dl-icon" aria-hidden="true">⬇️</span>
             <span>
-              <strong>Unduh Excel Output</strong>
+              <strong>Unduh Excel</strong>
               <small id="downloadFileNamePreview">Backlog Enesis.xlsx</small>
             </span>
           </button>
@@ -113,17 +105,17 @@
       <!-- KPI SUMMARY CARDS -->
       <div class="kpi-grid">
         <div class="kpi-card">
-          <div class="kpi-label">Periode Cek (2 Hari ke Belakang)</div>
+          <div class="kpi-label">Periode cek</div>
           <div class="kpi-value-sm" id="kpiPeriod">-</div>
           <div class="kpi-sub" id="kpiExportTime">-</div>
         </div>
         <div class="kpi-card highlight">
-          <div class="kpi-label">Total Pesanan Akan Dikirim (To ship)</div>
+          <div class="kpi-label">Pesanan perlu dikirim</div>
           <div class="kpi-value" id="kpiTotalBacklog">0</div>
           <div class="kpi-sub" id="kpiDateBreakdown">-</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">Gudang JKT vs SBY</div>
+          <div class="kpi-label">Pesanan per gudang</div>
           <div class="kpi-value-split">
             <span>JKT: <strong id="kpiJktCount">0</strong></span>
             <span class="divider">|</span>
@@ -139,27 +131,27 @@
       </div>
 
       <!-- TABS NAVIGATION -->
-      <div class="tabs-bar">
-        <button type="button" class="tab-btn active" data-tab="nomer-pesanan">
-          1️⃣ Sheet 1: Nomer pesanan
+      <nav class="tabs-bar" aria-label="Tampilan laporan">
+        <button type="button" class="tab-btn active" data-tab="nomer-pesanan" aria-pressed="true">
+          Nomer pesanan
           <span class="tab-badge" id="badgeNomerPesanan">0</span>
         </button>
-        <button type="button" class="tab-btn" data-tab="backlog-tiktok">
-          2️⃣ Sheet 2: BACK LOG TIKTOK (Tampilan GSheet)
+        <button type="button" class="tab-btn" data-tab="backlog-tiktok" aria-pressed="false">
+          Backlog TikTok
           <span class="tab-badge" id="badgeTiktokDates">4 Hari</span>
         </button>
-        <button type="button" class="tab-btn" data-tab="rekap-backlog">
-          3️⃣ Rekap Backlog Enesis (JKT &amp; SBY)
+        <button type="button" class="tab-btn" data-tab="rekap-backlog" aria-pressed="false">
+          Rekap gudang
           <span class="tab-badge" id="badgeRekapTotal">0</span>
         </button>
-      </div>
+      </nav>
 
       <!-- TAB CONTENT -->
       <div id="tabContentContainer" class="tab-panel"></div>
     </section>
   </main>
 
-  <div id="toast" class="toast"></div>
+  <div id="toast" class="toast" role="status"></div>
 
   <script src="vendor/xlsx.full.min.js"></script>
   <script src="vendor/exceljs.min.js"></script>

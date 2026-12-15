@@ -21,11 +21,12 @@
   ];
 
   const CHECKPOINT_HOURS = [8, 11, 16]; // 08:00, 11:00, 16:00 sesuai GSheet BACK LOG TIKTOK
+  const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
   const TIKTOK_TOMORROW_REMINDER = 'Besok, cek ulang pesanan hari ini jika masih belum dikirim.';
 
   // Application State
   const state = {
-    files: [], // { id, name, brand, rowCount, uniqueOrders, exportTs, exportLabel, ordersMap }
+    files: [], // { id, name, brand, rowCount, uniqueOrders, exportTs, exportLabel, ordersMap, fileSignature }
     refDateKey: '', // 'YYYY-MM-DD'
     autoRefDate: true,
     activeTab: 'nomer-pesanan', // 'nomer-pesanan' | 'backlog-tiktok' | 'rekap-backlog' | 'detail-order'
@@ -59,54 +60,54 @@
     if (typeof raw === 'number' && !isNaN(raw) && raw > 20000 && raw < 90000) {
       // Excel serial date (epoch 1899-12-30)
       const utcMs = Math.round((raw - 25569) * 86400 * 1000);
-      const d = new Date(utcMs);
-      const Y = d.getUTCFullYear();
-      const M = d.getUTCMonth() + 1;
-      const D = d.getUTCDate();
-      const h = d.getUTCHours();
-      const m = d.getUTCMinutes();
-      const s = d.getUTCSeconds();
-      return makeTimestampObj(Y, M, D, h, m, s);
+      return timestampFromWibMs(utcMs);
     }
 
     const str = String(raw).trim();
     if (!str || str === '-' || str.toLowerCase() === 'null') return null;
 
     // Pattern 1: DD/MM/YYYY [HH:mm[:ss]] atau DD-MM-YYYY [HH:mm[:ss]]
-    let m = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+    let m = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.\d+)?)?)?$/);
     if (m) {
-      const D = parseInt(m[1], 10);
-      const M = parseInt(m[2], 10);
-      const Y = parseInt(m[3], 10);
-      const hh = m[4] !== undefined ? parseInt(m[4], 10) : 0;
-      const mm = m[5] !== undefined ? parseInt(m[5], 10) : 0;
-      const ss = m[6] !== undefined ? parseInt(m[6], 10) : 0;
-      if (M >= 1 && M <= 12 && D >= 1 && D <= 31) {
-        return makeTimestampObj(Y, M, D, hh, mm, ss);
-      }
+      const [, day, month, year, hour = '0', minute = '0', second = '0'] = m;
+      return makeTimestampObj(+year, +month, +day, +hour, +minute, +second);
     }
 
-    // Pattern 2: YYYY-MM-DD [HH:mm[:ss]] atau YYYY/MM/DD
-    m = str.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})(?:[\sT]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
-    if (m) {
-      const Y = parseInt(m[1], 10);
-      const M = parseInt(m[2], 10);
-      const D = parseInt(m[3], 10);
-      const hh = m[4] !== undefined ? parseInt(m[4], 10) : 0;
-      const mm = m[5] !== undefined ? parseInt(m[5], 10) : 0;
-      const ss = m[6] !== undefined ? parseInt(m[6], 10) : 0;
-      if (M >= 1 && M <= 12 && D >= 1 && D <= 31) {
-        return makeTimestampObj(Y, M, D, hh, mm, ss);
-      }
-    }
+    // Tanggal ISO tanpa offset sudah menggunakan WIB.
+    m = str.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})(?:[\sT]+(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.\d+)?)?(?:\s*(Z|[+-]\d{2}:?\d{2}))?)?$/i);
+    if (!m) return null;
 
-    return null;
+    const [, year, month, day, hour = '0', minute = '0', second = '0', zone] = m;
+    const timestamp = makeTimestampObj(+year, +month, +day, +hour, +minute, +second);
+    if (!timestamp || !zone) return timestamp;
+    if (zone.toUpperCase() === 'Z') return timestampFromWibMs(timestamp.epochMs + WIB_OFFSET_MS);
+
+    const zoneHours = Number(zone.slice(1, 3));
+    const zoneMinutes = Number(zone.slice(-2));
+    if (zoneHours > 23 || zoneMinutes > 59) return null;
+    const offsetMs = (zoneHours * 60 + zoneMinutes) * 60 * 1000 * (zone[0] === '-' ? -1 : 1);
+    return timestampFromWibMs(timestamp.epochMs + WIB_OFFSET_MS - offsetMs);
+  }
+
+  function timestampFromWibMs(epochMs) {
+    const date = new Date(epochMs);
+    return makeTimestampObj(
+      date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate(),
+      date.getUTCHours(), date.getUTCMinutes(), date.getUTCSeconds()
+    );
   }
 
   function makeTimestampObj(Y, M, D, hh, mm, ss) {
+    const epochMs = Date.UTC(Y, M - 1, D, hh, mm, ss);
+    const date = new Date(epochMs);
+    if (
+      date.getUTCFullYear() !== Y || date.getUTCMonth() + 1 !== M || date.getUTCDate() !== D ||
+      date.getUTCHours() !== hh || date.getUTCMinutes() !== mm || date.getUTCSeconds() !== ss
+    ) {
+      return null;
+    }
     const dateKey = `${Y}-${pad2(M)}-${pad2(D)}`;
     const dateSlash = `${pad2(D)}/${pad2(M)}/${Y}`;
-    const epochMs = Date.UTC(Y, M - 1, D, hh, mm, ss);
     return {
       Y, M, D, hh, mm, ss,
       dateKey,
@@ -193,15 +194,11 @@
   }
 
   function classifyDeliveryType(deliveryOption, shippingProvider) {
-    const option = normalizeHeader(deliveryOption);
-    if (option.includes('hari yang sama')) return 'SAME DAY';
-
-    const d = `${option} ${shippingProvider || ''}`.toLowerCase();
-    if (d.includes('instant') || d.includes('instan')) {
-      return 'INSTANT';
-    }
-    if (/same[\s\-]*day/.test(d) || d.includes('sameday')) {
-      return 'SAME DAY';
+    for (const source of [deliveryOption, shippingProvider]) {
+      const label = normalizeHeader(source);
+      if (/same[\s_-]*day|\bhari yang sama\b/.test(label)) return 'SAME DAY';
+      if (label.includes('instan')) return 'INSTANT';
+      if (/\b(?:regular|reguler|standard|standar|economy|ekonomi)\b/.test(label)) return 'REGULER';
     }
     return 'REGULER';
   }
@@ -414,24 +411,36 @@
         const existing = ordersMap.get(orderId);
         existing.skuLines += 1;
         existing.totalQty += qtyVal;
-        if (!existing.trackingId && trackingId) existing.trackingId = trackingId;
-        if (!existing.rtsTs && rtsTs) existing.rtsTs = rtsTs;
+        existing.trackingId ||= trackingId;
+        existing.paidTs ??= paidTs;
+        existing.rtsTs ??= rtsTs;
+        existing.shippedTs ??= shippedTs;
+        existing.cancelledTs ??= cancelledTs;
+        if (!existing.orderStatus && orderStatus) {
+          existing.orderStatus = orderStatus;
+          existing.isToShip = isToShipStatus(orderStatus);
+        }
+        existing.orderSubstatus ||= orderSubstatus;
         if ((!existing.warehouseName || existing.warehouseName === '-') && warehouseName) {
           existing.warehouseName = warehouseName;
           existing.warehouseRegion = classifyWarehouse(warehouseName);
         }
+        if (existing.deliveryOption === '-' && deliveryOption && deliveryOption !== '-') {
+          existing.deliveryOption = deliveryOption;
+        }
+        existing.shippingProvider ||= shippingProvider;
+        existing.deliveryCategory = classifyDeliveryType(existing.deliveryOption, existing.shippingProvider);
         if (productName && existing.products.length < 5) {
           existing.products.push(`${productName}${sellerSku ? ' (' + sellerSku + ')' : ''} x${qtyVal}`);
         }
       }
     }
 
-    const fnExportTs = extractExportTimestampFromFilename(filename);
-    const effectiveExportTs =
-      fnExportTs && (!maxObservedTs || fnExportTs.epochMs >= maxObservedTs.epochMs)
-        ? fnExportTs
-        : maxObservedTs;
+    if (ordersMap.size === 0) {
+      throw new Error('Tidak ada pesanan dengan tanggal yang valid.');
+    }
 
+    const exportTs = extractExportTimestampFromFilename(filename) ?? maxObservedTs;
     const brand = brandOverride || detectBrandFromFilename(filename);
 
     return {
@@ -441,9 +450,8 @@
       brand,
       rowCount: rawDataRows,
       uniqueOrders: ordersMap.size,
-      exportTs: effectiveExportTs,
-      tiktokSnapshotTs: fnExportTs ?? maxObservedTs,
-      exportLabel: effectiveExportTs ? effectiveExportTs.dateTimeDisplay : '-',
+      exportTs,
+      exportLabel: exportTs.dateTimeDisplay,
       ordersMap
     };
   }
@@ -510,7 +518,7 @@
   function getTiktokSnapshot(files) {
     const latestByBrand = new Map();
     for (const file of files) {
-      const ts = file.tiktokSnapshotTs ?? file.exportTs;
+      const ts = file.exportTs;
       if (!ts || (state.brandFilter !== 'ALL' && file.brand !== state.brandFilter)) continue;
       const previous = latestByBrand.get(file.brand);
       if (!previous || ts.epochMs > previous.epochMs) latestByBrand.set(file.brand, ts);
@@ -719,7 +727,7 @@
 
     const tiktokSnapshot = getTiktokSnapshot(state.files);
     // Stempel waktu dalam file menggunakan jam WIB yang direpresentasikan sebagai UTC.
-    const nowWibMs = Date.now() + 7 * 60 * 60 * 1000;
+    const nowWibMs = Date.now() + WIB_OFFSET_MS;
     const tiktokCutoffMs = Math.min(nowWibMs, tiktokSnapshot?.epochMs ?? -Infinity);
     const cutoffIso = tiktokSnapshot ? new Date(tiktokCutoffMs).toISOString() : '';
     const tiktokDailyBlocks = buildTiktokDailyBlocks(activeOrdersIter, nowWibMs, tiktokCutoffMs);
@@ -1600,7 +1608,9 @@
 
   function renderActiveTabContent(data) {
     document.querySelectorAll('.tab-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.getAttribute('data-tab') === state.activeTab);
+      const active = btn.getAttribute('data-tab') === state.activeTab;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     });
 
     const container = document.getElementById('tabContentContainer');
@@ -2036,18 +2046,40 @@
     renderDashboard();
   }
 
-  // ==================== FILE UPLOAD & SAMPLE LOADER ====================
+  function refreshTiktokDate() {
+    if (document.hidden || state.activeTab !== 'backlog-tiktok' || !state.computed) return;
+    const today = new Date(Date.now() + WIB_OFFSET_MS).toISOString().slice(0, 10);
+    if (state.computed.tiktokDailyBlocks[2].dateKey !== today) {
+      renderActiveTabContent(computeBacklogData());
+    }
+  }
+
+  // ==================== FILE UPLOAD ====================
 
   async function handleFilesSelected(fileList) {
     if (!fileList || fileList.length === 0) return;
     let loadedCount = 0;
+    let duplicateCount = 0;
 
     for (const file of Array.from(fileList)) {
       try {
         const buf = await file.arrayBuffer();
-        const parsed = parseWorkbookBuffer(buf, file.name);
-        // Ganti jika nama file sama persis
-        state.files = state.files.filter((x) => x.name !== file.name);
+        const brand = detectBrandFromFilename(file.name);
+        const crypto = globalThis.crypto?.subtle;
+        const digest = crypto ? await crypto.digest('SHA-256', buf).catch(() => null) : null;
+        const fileSignature = { hashed: digest !== null, bytes: new Uint8Array(digest ?? buf) };
+        const duplicate = state.files.some((entry) => {
+          const existing = entry.fileSignature;
+          return entry.name === file.name && entry.brand === brand && existing?.hashed === fileSignature.hashed &&
+            existing.bytes.length === fileSignature.bytes.length &&
+            existing.bytes.every((byte, index) => byte === fileSignature.bytes[index]);
+        });
+        if (duplicate) {
+          duplicateCount++;
+          continue;
+        }
+        const parsed = parseWorkbookBuffer(buf, file.name, brand);
+        parsed.fileSignature = fileSignature;
         state.files.push(parsed);
         loadedCount++;
       } catch (err) {
@@ -2060,6 +2092,8 @@
       state.autoRefDate = true;
       refreshAll();
       showToast(`${loadedCount} file berhasil diproses! Mengecek otomatis H-2 s/d H.`);
+    } else if (duplicateCount > 0) {
+      showToast(`${duplicateCount} file sudah dimuat.`);
     }
   }
 
@@ -2128,6 +2162,8 @@
       });
     });
 
+    document.addEventListener('visibilitychange', refreshTiktokDate);
+    setInterval(refreshTiktokDate, 30_000);
   }
 
   document.addEventListener('DOMContentLoaded', initApp);
