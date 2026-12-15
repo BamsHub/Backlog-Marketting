@@ -143,6 +143,14 @@
     return `${D} ${MONTHS_ID_FULL[M - 1]} ${Y}`;
   }
 
+  function getTodayWibDateKey(nowMs = Date.now()) {
+    return new Date(nowMs + WIB_OFFSET_MS).toISOString().slice(0, 10);
+  }
+
+  function getOutputExcelFilename(nowMs = Date.now()) {
+    return `Backlog Marketplace ${formatDateFullId(getTodayWibDateKey(nowMs))}.xlsx`;
+  }
+
   function checkpointEpochMs(dateKey, hour) {
     const [Y, M, D] = dateKey.split('-').map(Number);
     return Date.UTC(Y, M - 1, D, hour, 0, 0);
@@ -1316,7 +1324,7 @@
 
     const mode = modeOverride || state.exportFormat;
     const wb = new ExcelJS.Workbook();
-    wb.creator = 'Aplikasi Backlog Enesis';
+    wb.creator = 'Backlog Marketplace';
     wb.created = new Date();
 
     if (mode === '2sheet') {
@@ -1335,7 +1343,7 @@
     }
 
     const buffer = await wb.xlsx.writeBuffer();
-    const filename = `Backlog Enesis ${data.refDateFullId}.xlsx`;
+    const filename = getOutputExcelFilename();
     const blob = new Blob([buffer], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     });
@@ -1568,7 +1576,7 @@
 
     const btnDownloadLabel = document.getElementById('downloadFileNamePreview');
     if (btnDownloadLabel) {
-      btnDownloadLabel.textContent = `Backlog Enesis ${data.refDateFullId}.xlsx`;
+      btnDownloadLabel.textContent = getOutputExcelFilename();
     }
 
     // Summary KPI Cards
@@ -2060,9 +2068,14 @@
   }
 
   function refreshTiktokDate() {
-    if (document.hidden || state.activeTab !== 'backlog-tiktok' || !state.computed) return;
-    const today = new Date(Date.now() + WIB_OFFSET_MS).toISOString().slice(0, 10);
-    if (state.computed.tiktokDailyBlocks[2].dateKey !== today) {
+    if (document.hidden || !state.computed) return;
+    const today = getTodayWibDateKey();
+    const btnDownloadLabel = document.getElementById('downloadFileNamePreview');
+    const nextFilename = getOutputExcelFilename();
+    if (btnDownloadLabel && btnDownloadLabel.textContent !== nextFilename) {
+      btnDownloadLabel.textContent = nextFilename;
+    }
+    if (state.activeTab === 'backlog-tiktok' && state.computed.tiktokDailyBlocks[2].dateKey !== today) {
       renderActiveTabContent(computeBacklogData());
     }
   }
