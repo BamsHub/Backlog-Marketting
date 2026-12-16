@@ -594,6 +594,14 @@ code {
 .yellow-hdr, .hdr-yellow { background: var(--sand); }
 .hdr-cyan { background: var(--mint); }
 .hdr-gray { background: var(--quiet); }
+.hdr-jogja { background: #e8eff7; }
+.hdr-makassar { background: #f6eaee; }
+.hdr-medan { background: #efebf7; }
+
+.cell-blank-input {
+  background: #ffffff;
+  min-width: 112px;
+}
 
 .table-scroll { overflow: auto; max-height: 540px; }
 

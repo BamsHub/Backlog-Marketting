@@ -7,6 +7,7 @@
  *   1. Sheet "Nomer pesanan" (semua pesanan terbuka + Instant, Same Day, Reguler & Status RTS)
  *   2. Sheet "BACK LOG TIKTOK" / "BACK LOG SHOPEE" (jam 8:00, 11:00, 16:00 dan riwayat invoice)
  *   3. Sheet "Backlog" (Rekap dinamis semua gudang per brand dan tanggal H-7 s/d H + Grand Total)
+ *   4. Sheet "Invoice" (Template per gudang: Gudang, Tanggal, No. Invoice, Nomor Barcode/Resi, & kolom Diterima Gudang)
  */
 
 (function () {
@@ -149,7 +150,7 @@
       step2Title: 'Cek backlog 7 hari & RTS',
       step2Desc: 'Backlog otomatis mencakup 7 hari ke belakang (H-7 s/d Hari Ini) beserta jam cek 08:00, 11:00, dan 16:00 WIB.',
       step3Title: 'Unduh rekap Excel',
-      step3Desc: 'Daftar Instant, Same Day, Reguler & RTS, BACK LOG TIKTOK, dan rekap semua gudang tersedia di satu file.',
+      step3Desc: 'Daftar Instant, Same Day, Reguler & RTS, BACK LOG TIKTOK, rekap semua gudang, dan Sheet Invoice per gudang tersedia di satu file.',
       refDateNote: '',
       opt2SheetLabel: '2 sheet · Pesanan dan TikTok',
       backlogTabLabel: 'Backlog TikTok',
@@ -174,7 +175,7 @@
       step2Title: 'Cek backlog 7 hari & RTS',
       step2Desc: 'Memisahkan pesanan Perlu Dikirim (H-7 s/d Hari Ini), semua gudang, dan status RTS / Resi terbit secara otomatis.',
       step3Title: 'Unduh rekap Excel Shopee',
-      step3Desc: 'Daftar Instant, Same Day, Reguler & RTS, BACK LOG SHOPEE, dan rekap semua gudang tersedia di satu file.',
+      step3Desc: 'Daftar Instant, Same Day, Reguler & RTS, BACK LOG SHOPEE, rekap semua gudang, dan Sheet Invoice per gudang tersedia di satu file.',
       refDateNote: '',
       opt2SheetLabel: '2 sheet · Pesanan dan Shopee',
       backlogTabLabel: 'Backlog Shopee',
@@ -197,8 +198,10 @@
       sameDayMode: 'all', // 'all' | 'instant' | 'sameday' | 'reguler'
       includeInterSlotDone: false, // Tampilkan juga Instant/SameDay yang masuk & selesai di sela jam checkpoint
       includeOlderThanH2: false, // Ikutsertakan order terbuka yang lebih lama dari H-2 pada Nomer pesanan
-      exportFormat: '3sheet', // '3sheet' | '2sheet' | 'enesis_orig'
+      exportFormat: '4sheet', // '4sheet' | '3sheet' | '2sheet' | 'enesis_orig'
       searchQuery: '',
+      invoiceWhFilter: 'ALL',
+      invoiceSearchQuery: '',
       computed: null
     };
   }
@@ -1431,6 +1434,19 @@
       activeWarehouses
     );
 
+    const invoiceBlocks = activeWarehouses.map((wh) => {
+      const whOrders = nomerPesananList.filter((o) => (o.warehouseRegion || 'JKT') === wh.key);
+      const rawNames = Array.from(
+        new Set(whOrders.map((o) => o.warehouseName).filter((name) => name && name !== '-'))
+      );
+      return {
+        key: wh.key,
+        label: wh.label,
+        rawNames,
+        orders: whOrders
+      };
+    });
+
     state.computed = {
       platform: activePage,
       refDateKey,
@@ -1445,6 +1461,7 @@
       latestExportLabel: latestExportTs ? latestExportTs.dateTimeDisplay : '-',
       activeBrandLabel,
       activeWarehouses,
+      invoiceBlocks,
       warehouseSummaryLabel: warehouseNames.length > 0
         ? (warehouseNames.length <= 5 ? warehouseNames.join(' · ') : `${warehouseNames.slice(0, 5).join(' · ')} (+${warehouseNames.length - 5})`)
         : 'Semua gudang terdeteksi otomatis',
@@ -2145,6 +2162,179 @@
     ];
   }
 
+  function buildSheetInvoice(wb, data) {
+    const ws = wb.addWorksheet('Invoice');
+    const blocks = data.invoiceBlocks || [];
+    const whBannerFill = {
+      JKT: 'FFD0E0E3',
+      SBY: 'FFFFF2CC',
+      JOGJA: 'FFDCE6F2',
+      MAKASSAR: 'FFF2DCDB',
+      MEDAN: 'FFE4DFEC',
+      MALANG: 'FFE2EFDA'
+    };
+
+    const headers = [
+      'No',
+      'Gudang',
+      'Tanggal',
+      'No. Invoice',
+      'Nomor Barcode (Resi)',
+      'Tipe Pengiriman',
+      'Tanggal Diterima Gudang',
+      'Jam Diterima Gudang'
+    ];
+    const startCol = 2; // B
+    const endCol = startCol + headers.length - 1; // I (9)
+    let row = 2;
+
+    blocks.forEach((blk) => {
+      const fillHex = whBannerFill[blk.key] || 'FFD9EAD3';
+      const titleSuffix = blk.rawNames.length > 0 ? ` · ${blk.rawNames.join(' / ')}` : '';
+      ws.mergeCells(row, startCol, row, endCol);
+      const titleCell = ws.getCell(row, startCol);
+      titleCell.value = `GUDANG ${blk.label.toUpperCase()}${titleSuffix} (${blk.orders.length})`;
+      titleCell.font = { name: 'Calibri', size: 11, bold: true };
+      titleCell.alignment = { horizontal: 'left', vertical: 'middle' };
+      for (let c = startCol; c <= endCol; c++) {
+        ws.getCell(row, c).fill = fillSolid(fillHex);
+        ws.getCell(row, c).border = THIN_BORDER;
+      }
+      ws.getRow(row).height = 24;
+      row++;
+
+      headers.forEach((text, i) => {
+        const cell = ws.getCell(row, startCol + i);
+        cell.value = text;
+        cell.font = { name: 'Calibri', size: 10, bold: true };
+        cell.fill = fillSolid('FFEFEFEF');
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        cell.border = THIN_BORDER;
+      });
+      ws.getRow(row).height = 24;
+      row++;
+
+      if (blk.orders.length === 0) {
+        ws.mergeCells(row, startCol, row, endCol);
+        const emptyCell = ws.getCell(row, startCol);
+        emptyCell.value = `Tidak ada invoice untuk gudang ${blk.label}.`;
+        emptyCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF666666' } };
+        emptyCell.alignment = { horizontal: 'center', vertical: 'middle' };
+        for (let c = startCol; c <= endCol; c++) {
+          ws.getCell(row, c).border = THIN_BORDER;
+        }
+        row += 2;
+        return;
+      }
+
+      const firstDataRow = row;
+      let resiFilledCount = 0;
+
+      blk.orders.forEach((ord, idx) => {
+        const hasResi = Boolean(ord.trackingId && ord.trackingId !== '-');
+        if (hasResi) resiFilledCount++;
+
+        const cNo = ws.getCell(row, 2);
+        cNo.value = idx + 1;
+        cNo.alignment = { horizontal: 'center', vertical: 'middle' };
+        cNo.font = { name: 'Calibri', size: 10 };
+        cNo.border = THIN_BORDER;
+
+        const cWh = ws.getCell(row, 3);
+        cWh.value = ord.warehouseName;
+        cWh.font = { name: 'Calibri', size: 10 };
+        cWh.alignment = { horizontal: 'left', vertical: 'middle' };
+        cWh.border = THIN_BORDER;
+
+        const cDt = ws.getCell(row, 4);
+        cDt.value = ord.dateSlash;
+        cDt.numFmt = '@';
+        cDt.font = { name: 'Calibri', size: 10 };
+        cDt.alignment = { horizontal: 'center', vertical: 'middle' };
+        cDt.border = THIN_BORDER;
+
+        const cInv = ws.getCell(row, 5);
+        cInv.value = String(ord.orderId);
+        cInv.numFmt = '@';
+        cInv.font = { name: 'Calibri', size: 10 };
+        cInv.border = THIN_BORDER;
+
+        const cBar = ws.getCell(row, 6);
+        cBar.value = hasResi ? String(ord.trackingId) : '';
+        cBar.numFmt = '@';
+        cBar.font = { name: 'Calibri', size: 10 };
+        cBar.border = THIN_BORDER;
+
+        const cType = ws.getCell(row, 7);
+        cType.value = ord.deliveryCategory;
+        cType.font = { name: 'Calibri', size: 10 };
+        cType.alignment = { horizontal: 'center', vertical: 'middle' };
+        cType.border = THIN_BORDER;
+        if (ord.deliveryCategory === 'INSTANT') cType.fill = fillSolid('FFD0E0E3');
+        else if (ord.deliveryCategory === 'SAME DAY') cType.fill = fillSolid('FFFFF2CC');
+
+        // 2 kolom kosong siap isi oleh gudang saat paket/invoice diterima
+        const cRecvDate = ws.getCell(row, 8);
+        cRecvDate.value = null;
+        cRecvDate.numFmt = 'dd/mm/yyyy';
+        cRecvDate.alignment = { horizontal: 'center', vertical: 'middle' };
+        cRecvDate.border = THIN_BORDER;
+
+        const cRecvTime = ws.getCell(row, 9);
+        cRecvTime.value = null;
+        cRecvTime.numFmt = 'hh:mm';
+        cRecvTime.alignment = { horizontal: 'center', vertical: 'middle' };
+        cRecvTime.border = THIN_BORDER;
+
+        row++;
+      });
+
+      const lastDataRow = row - 1;
+      ws.mergeCells(row, 2, row, 4);
+      const totLbl = ws.getCell(row, 2);
+      totLbl.value = `Total ${blk.label}`;
+      totLbl.font = { name: 'Calibri', size: 10, bold: true };
+      totLbl.alignment = { horizontal: 'left', vertical: 'middle' };
+
+      const totInv = ws.getCell(row, 5);
+      totInv.value = { formula: `COUNTA(E${firstDataRow}:E${lastDataRow})`, result: blk.orders.length };
+      totInv.numFmt = '#,##0';
+      totInv.font = { name: 'Calibri', size: 10, bold: true };
+      totInv.alignment = { horizontal: 'center', vertical: 'middle' };
+
+      const totResi = ws.getCell(row, 6);
+      totResi.value = { formula: `COUNTIF(F${firstDataRow}:F${lastDataRow},"?*")`, result: resiFilledCount };
+      totResi.numFmt = '#,##0';
+      totResi.font = { name: 'Calibri', size: 10, bold: true };
+      totResi.alignment = { horizontal: 'center', vertical: 'middle' };
+
+      const totRecv = ws.getCell(row, 8);
+      totRecv.value = { formula: `COUNTA(H${firstDataRow}:H${lastDataRow})`, result: 0 };
+      totRecv.numFmt = '#,##0';
+      totRecv.font = { name: 'Calibri', size: 10, bold: true };
+      totRecv.alignment = { horizontal: 'center', vertical: 'middle' };
+
+      for (let c = startCol; c <= endCol; c++) {
+        ws.getCell(row, c).fill = fillSolid('FFF4F6F2');
+        ws.getCell(row, c).border = THIN_BORDER;
+      }
+
+      row += 2;
+    });
+
+    ws.columns = [
+      { width: 4 },  // A
+      { width: 6 },  // B No
+      { width: 22 }, // C Gudang
+      { width: 13 }, // D Tanggal
+      { width: 24 }, // E No. Invoice
+      { width: 28 }, // F Nomor Barcode (Resi)
+      { width: 15 }, // G Tipe Pengiriman
+      { width: 22 }, // H Tanggal Diterima Gudang
+      { width: 18 }  // I Jam Diterima Gudang
+    ];
+  }
+
   async function downloadExcelOutput(modeOverride) {
     const data = computeBacklogData();
     if (!data) return;
@@ -2172,11 +2362,17 @@
       // Format asli Backlog Enesis: Sheet 1 Backlog, Sheet 2 Nomer pesanan
       buildSheetRekapBacklog(wb, exportData);
       buildSheetNomerPesanan(wb, exportData);
-    } else {
-      // Default lengkap: Sheet 1 Nomer pesanan, Sheet 2 BACK LOG TIKTOK, Sheet 3 Backlog
+    } else if (mode === '3sheet') {
+      // 3 sheet tanpa Invoice
       buildSheetNomerPesanan(wb, exportData);
       buildSheetBacklogTiktok(wb, exportData);
       buildSheetRekapBacklog(wb, exportData);
+    } else {
+      // Default lengkap: 4 sheet (Nomer pesanan, BACK LOG TIKTOK/SHOPEE, Backlog, Invoice)
+      buildSheetNomerPesanan(wb, exportData);
+      buildSheetBacklogTiktok(wb, exportData);
+      buildSheetRekapBacklog(wb, exportData);
+      buildSheetInvoice(wb, exportData);
     }
 
     const buffer = await wb.xlsx.writeBuffer();
@@ -2307,6 +2503,37 @@
 
     const cfg = getPageConfig(data.platform);
     copyTsvToClipboard([rDate, rHour, rInst, rSame, rReg, rTotal], `Tabel ${cfg.backlogSheetName}`);
+  }
+
+  function copyInvoiceTsv() {
+    const data = state.computed;
+    if (!data) return;
+    const blocks = (data.invoiceBlocks || []).filter(
+      (b) => state.invoiceWhFilter === 'ALL' || b.key === state.invoiceWhFilter
+    );
+    const rows = [];
+    blocks.forEach((blk, bIdx) => {
+      if (bIdx > 0) rows.push([]);
+      const suffix = blk.rawNames.length > 0 ? ` · ${blk.rawNames.join(' / ')}` : '';
+      rows.push([`GUDANG ${blk.label.toUpperCase()}${suffix} (${blk.orders.length})`]);
+      rows.push([
+        'No', 'Gudang', 'Tanggal', 'No. Invoice', 'Nomor Barcode (Resi)',
+        'Tipe Pengiriman', 'Tanggal Diterima Gudang', 'Jam Diterima Gudang'
+      ]);
+      blk.orders.forEach((o, i) => {
+        rows.push([
+          i + 1,
+          o.warehouseName,
+          o.dateSlash,
+          `'${o.orderId}`,
+          o.trackingId ? `'${o.trackingId}` : '',
+          o.deliveryCategory,
+          '',
+          ''
+        ]);
+      });
+    });
+    copyTsvToClipboard(rows, 'Sheet Invoice');
   }
 
   // ==================== UI RENDERING ====================
@@ -2611,6 +2838,8 @@
     document.getElementById('badgeNomerPesanan').textContent = data.nomerPesananList.length;
     document.getElementById('badgeTiktokDates').textContent = data.tiktokDailyBlocks[0]?.dateShort || 'Hari Ini';
     document.getElementById('badgeRekapTotal').textContent = data.activeSummary.totals.total;
+    const badgeInvEl = document.getElementById('badgeInvoiceCount');
+    if (badgeInvEl) badgeInvEl.textContent = data.nomerPesananList.length;
 
     renderActiveTabContent(data);
   }
@@ -2629,6 +2858,8 @@
       renderTabBacklogTiktok(container, data);
     } else if (state.activeTab === 'rekap-backlog') {
       renderTabRekapBacklog(container, data);
+    } else if (state.activeTab === 'invoice-gudang') {
+      renderTabInvoice(container, data);
     }
   }
 
@@ -3111,7 +3342,7 @@
           <span class="sheet-tag">Sheet 3 · Backlog</span>
         </div>
         <div class="toolbar-right">
-          <button type="button" class="btn-secondary" id="btnDownloadEnesisReference">${UI_ICONS.download}<span>Unduh Excel (3 Sheet)</span></button>
+          <button type="button" class="btn-secondary" id="btnDownloadEnesisReference">${UI_ICONS.download}<span>Unduh Excel (4 Sheet)</span></button>
         </div>
       </div>
 
@@ -3121,7 +3352,133 @@
     `;
 
     document.getElementById('btnDownloadEnesisReference').addEventListener('click', () => {
-      downloadExcelOutput('3sheet');
+      downloadExcelOutput('4sheet');
+    });
+  }
+
+  function renderTabInvoice(container, data) {
+    const allBlocks = data.invoiceBlocks || [];
+    const q = (state.invoiceSearchQuery || '').trim().toLowerCase();
+    const whFilter = state.invoiceWhFilter || 'ALL';
+    const whHeaderClass = {
+      JKT: 'hdr-cyan',
+      SBY: 'hdr-yellow',
+      JOGJA: 'hdr-jogja',
+      MAKASSAR: 'hdr-makassar',
+      MEDAN: 'hdr-medan'
+    };
+
+    const matchOrder = (o) =>
+      !q ||
+      o.orderId.toLowerCase().includes(q) ||
+      o.trackingId.toLowerCase().includes(q) ||
+      o.warehouseName.toLowerCase().includes(q) ||
+      (o.warehouseLabel || '').toLowerCase().includes(q) ||
+      o.dateSlash.includes(q) ||
+      o.deliveryCategory.toLowerCase().includes(q);
+
+    const visibleBlocks = allBlocks.filter((b) => whFilter === 'ALL' || b.key === whFilter);
+
+    const whOptionsHtml = [
+      `<option value="ALL" ${whFilter === 'ALL' ? 'selected' : ''}>Semua Gudang (${data.nomerPesananList.length})</option>`,
+      ...allBlocks.map(
+        (b) => `<option value="${escapeHtml(b.key)}" ${whFilter === b.key ? 'selected' : ''}>${escapeHtml(b.label)} (${b.orders.length})</option>`
+      )
+    ].join('');
+
+    const blocksHtml = visibleBlocks
+      .map((blk) => {
+        const filtered = blk.orders.filter(matchOrder);
+        const hdrCls = whHeaderClass[blk.key] || 'green-hdr';
+        const suffix = blk.rawNames.length > 0 ? ` · ${blk.rawNames.join(' / ')}` : '';
+        const rowsHtml =
+          filtered.length === 0
+            ? `<tr><td colspan="8" class="empty-cell">Tidak ada invoice untuk gudang ${escapeHtml(blk.label)}.</td></tr>`
+            : filtered
+                .map(
+                  (o, i) => `
+              <tr>
+                <td class="col-num">${i + 1}</td>
+                <td><span class="wh-badge ${whBadgeClass(o.warehouseRegion)}">${escapeHtml(o.warehouseName)}</span></td>
+                <td class="mono text-center">${escapeHtml(o.dateSlash)}</td>
+                <td class="mono">${escapeHtml(o.orderId)}</td>
+                <td class="mono">${escapeHtml(o.trackingId || '-')}</td>
+                <td class="text-center">${renderTypeBadge(o.deliveryCategory)}</td>
+                <td class="cell-blank-input"></td>
+                <td class="cell-blank-input"></td>
+              </tr>`
+                )
+                .join('');
+
+        return `
+      <div class="sheet-box">
+        <div class="sheet-box-title ${hdrCls}">
+          <span>GUDANG ${escapeHtml(blk.label.toUpperCase())}${escapeHtml(suffix)} (${filtered.length})</span>
+          <small>Kolom B – I</small>
+        </div>
+        <div class="table-scroll">
+          <table class="excel-table" aria-label="Invoice Gudang ${escapeHtml(blk.label)}">
+            <thead>
+              <tr class="hdr-gray">
+                <th style="width:42px" class="text-center">No</th>
+                <th>Gudang</th>
+                <th class="text-center">Tanggal</th>
+                <th>No. Invoice</th>
+                <th>Nomor Barcode (Resi)</th>
+                <th class="text-center">Tipe</th>
+                <th class="text-center">Tanggal Diterima Gudang</th>
+                <th class="text-center">Jam Diterima Gudang</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      </div>`;
+      })
+      .join('');
+
+    container.innerHTML = `
+      <div class="panel-toolbar">
+        <div class="toolbar-left">
+          <span class="sheet-tag">Sheet 4 · Invoice</span>
+          <input
+            type="search"
+            id="searchInvoiceInput"
+            class="search-input"
+            placeholder="Cari Invoice / Barcode / Gudang..."
+            value="${escapeHtml(state.invoiceSearchQuery)}"
+          />
+        </div>
+        <div class="toolbar-right">
+          <label class="mini-label">Gudang
+            <select id="selInvoiceWhFilter">${whOptionsHtml}</select>
+          </label>
+          <button type="button" class="btn-secondary" id="btnCopyInvoiceTsv">${UI_ICONS.copy}<span>Salin Tabel (TSV)</span></button>
+          <button type="button" class="btn-secondary" id="btnDownloadInvoiceExcel">${UI_ICONS.download}<span>Unduh Excel (4 Sheet)</span></button>
+        </div>
+      </div>
+
+      <div class="recap-blocks-stack">
+        ${blocksHtml}
+      </div>
+    `;
+
+    document.getElementById('searchInvoiceInput').addEventListener('input', (e) => {
+      state.invoiceSearchQuery = e.target.value;
+      renderTabInvoice(container, data);
+      const inp = document.getElementById('searchInvoiceInput');
+      inp.focus();
+      inp.setSelectionRange(inp.value.length, inp.value.length);
+    });
+
+    document.getElementById('selInvoiceWhFilter').addEventListener('change', (e) => {
+      state.invoiceWhFilter = e.target.value;
+      renderTabInvoice(container, data);
+    });
+
+    document.getElementById('btnCopyInvoiceTsv').addEventListener('click', copyInvoiceTsv);
+    document.getElementById('btnDownloadInvoiceExcel').addEventListener('click', () => {
+      downloadExcelOutput('4sheet');
     });
   }
 
