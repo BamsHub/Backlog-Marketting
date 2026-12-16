@@ -6,7 +6,7 @@
  * - Menghasilkan:
  *   1. Sheet "Nomer pesanan" (semua pesanan terbuka + Instant, Same Day, Reguler & Status RTS)
  *   2. Sheet "BACK LOG TIKTOK" / "BACK LOG SHOPEE" (jam 8:00, 11:00, 16:00 dan riwayat invoice)
- *   3. Sheet "Backlog" (Rekap JKT & SBY per brand dan tanggal H-2, H-1, H + Grand Total)
+ *   3. Sheet "Backlog" (Rekap JKT, SBY, Jogja & Makassar per brand dan tanggal H-2, H-1, H + Grand Total)
  */
 
 (function () {
@@ -173,7 +173,7 @@
       step2Title: 'Cek backlog Shopee & status RTS',
       step2Desc: 'Memisahkan pesanan Perlu Dikirim (H-2, H-1, Hari Ini), status RTS / Resi terbit, dan batas kirim secara otomatis.',
       step3Title: 'Unduh rekap Excel Shopee',
-      step3Desc: 'Daftar Instant, Same Day, Reguler & RTS, BACK LOG SHOPEE, dan rekap gudang JKT/SBY tersedia di satu file.',
+      step3Desc: 'Daftar Instant, Same Day, Reguler & RTS, BACK LOG SHOPEE, dan rekap gudang JKT, SBY, Jogja & Makassar tersedia di satu file.',
       refDateNote: 'Dipakai di Nomer pesanan dan Rekap. Backlog Shopee memakai tanggal WIB.',
       opt2SheetLabel: '2 sheet · Pesanan dan Shopee',
       backlogTabLabel: 'Backlog Shopee',
@@ -544,15 +544,44 @@
     };
   }
 
+  const WAREHOUSE_REGIONS = [
+    { key: 'JKT', label: 'JKT' },
+    { key: 'SBY', label: 'SBY' },
+    { key: 'JOGJA', label: 'Jogja' },
+    { key: 'MAKASSAR', label: 'Makassar' }
+  ];
+
   function classifyWarehouse(whName) {
-    const w = String(whName || '').toLowerCase();
+    const w = String(whName || '').trim().toLowerCase();
+    if (!w) return 'JKT';
+    if (
+      w.includes('jogja') ||
+      w.includes('yogya') ||
+      w.includes('sleman') ||
+      w.includes('bantul') ||
+      /(?:^|[\s_\-\/()])(?:jog|yog|ygy|diy)(?:$|[\s_\-\/()])/.test(w)
+    ) {
+      return 'JOGJA';
+    }
+    if (
+      w.includes('makassar') ||
+      w.includes('makasar') ||
+      w.includes('ujung pandang') ||
+      w.includes('sulsel') ||
+      w.includes('sulawesi selatan') ||
+      /(?:^|[\s_\-\/()])(?:mks|upg)(?:$|[\s_\-\/()])/.test(w)
+    ) {
+      return 'MAKASSAR';
+    }
     if (
       w.includes('surabaya') ||
       w.includes('sby') ||
       w.includes('sier') ||
       w.includes('rungkut') ||
       w.includes('sidoarjo') ||
-      w.includes('jatim')
+      w.includes('gresik') ||
+      w.includes('jatim') ||
+      w.includes('jawa timur')
     ) {
       return 'SBY';
     }
@@ -1022,7 +1051,7 @@
       const invoiceTrackerRows = [];
       const pendingOrders = dayOrders.filter((order) => order.isToShip && !order.shippedTs && !order.cancelledTs);
       const pendingByType = { INSTANT: 0, 'SAME DAY': 0, REGULER: 0 };
-      const pendingByWh = { JKT: 0, SBY: 0 };
+      const pendingByWh = { JKT: 0, SBY: 0, JOGJA: 0, MAKASSAR: 0 };
       const pendingRts = { done: 0, pending: 0 };
       for (const pOrd of pendingOrders) {
         pendingByType[pOrd.deliveryCategory] = (pendingByType[pOrd.deliveryCategory] || 0) + 1;
@@ -1193,7 +1222,7 @@
     const todayWibSlash = formatDateSlash(todayWibKey);
     const isRefToday = refDateKey === todayWibKey;
 
-    // ==================== REKAP JKT / SBY PER TANGGAL (H-2, H-1, H) ====================
+    // ==================== REKAP JKT / SBY / JOGJA / MAKASSAR PER TANGGAL (H-2, H-1, H) ====================
     function buildBrandSummary(ordersList) {
       const rows = checkDates.map((dk, idx) => ({
         dateKey: dk,
@@ -1205,6 +1234,8 @@
         isBacklog: idx < 2,
         JKT: 0,
         SBY: 0,
+        JOGJA: 0,
+        MAKASSAR: 0,
         INSTANT: 0,
         'SAME DAY': 0,
         REGULER: 0,
@@ -1229,6 +1260,8 @@
         (acc, r) => {
           acc.JKT += r.JKT;
           acc.SBY += r.SBY;
+          acc.JOGJA += r.JOGJA;
+          acc.MAKASSAR += r.MAKASSAR;
           acc.INSTANT += r.INSTANT;
           acc['SAME DAY'] += r['SAME DAY'];
           acc.REGULER += r.REGULER;
@@ -1237,7 +1270,7 @@
           acc.total += r.total;
           return acc;
         },
-        { JKT: 0, SBY: 0, INSTANT: 0, 'SAME DAY': 0, REGULER: 0, rtsDone: 0, rtsPending: 0, total: 0 }
+        { JKT: 0, SBY: 0, JOGJA: 0, MAKASSAR: 0, INSTANT: 0, 'SAME DAY': 0, REGULER: 0, rtsDone: 0, rtsPending: 0, total: 0 }
       );
 
       const totals = sumRows(rows);
@@ -1279,7 +1312,9 @@
       periodLabel: `${formatDateSlash(checkDates[0])} s/d ${formatDateSlash(checkDates[2])} (H-2 s/d H)`,
       latestExportLabel: latestExportTs ? latestExportTs.dateTimeDisplay : '-',
       activeBrandLabel,
-      warehouseSummaryLabel: warehouseNames.length > 0 ? warehouseNames.slice(0, 3).join(' · ') : 'Gudang JKT & SBY',
+      warehouseSummaryLabel: warehouseNames.length > 0
+        ? (warehouseNames.length <= 4 ? warehouseNames.join(' · ') : `${warehouseNames.slice(0, 4).join(' · ')} (+${warehouseNames.length - 4})`)
+        : 'Gudang JKT, SBY, Jogja & Makassar',
       totalUniqueAllStatuses: activeOrdersIter.length,
       nomerPesananList,
       ordersByType,
@@ -1732,12 +1767,12 @@
       : [{ brand: data.activeBrandLabel, ...data.activeSummary }];
 
     const writeInfoBanner = (row, text, fill, opts = {}) => {
-      ws.mergeCells(`B${row}:K${row}`);
+      ws.mergeCells(`B${row}:M${row}`);
       const cell = ws.getCell(`B${row}`);
       cell.value = text;
       cell.font = { name: 'Calibri', size: opts.size || 10, bold: Boolean(opts.bold), italic: Boolean(opts.italic) };
       cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
-      ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'].forEach((col) => {
+      ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M'].forEach((col) => {
         ws.getCell(`${col}${row}`).border = THIN_BORDER;
         if (fill) ws.getCell(`${col}${row}`).fill = fillSolid(fill);
       });
@@ -1767,21 +1802,23 @@
         });
       };
 
-      styleMergedHeader(`B${topRow}:E${topRow}`, `B${topRow}`, brand, 'FFFFF2CC', [`B${topRow}`, `C${topRow}`, `D${topRow}`, `E${topRow}`]);
-      styleMergedHeader(`F${topRow}:H${topRow}`, `F${topRow}`, 'Rincian Tipe Pengiriman', 'FFD0E0E3', [`F${topRow}`, `G${topRow}`, `H${topRow}`]);
-      styleMergedHeader(`I${topRow}:J${topRow}`, `I${topRow}`, 'Status RTS', 'FFE2EFDA', [`I${topRow}`, `J${topRow}`]);
-      styleMergedHeader(`K${topRow}:K${hdrRow}`, `K${topRow}`, 'Grand Total', 'FFFFF2CC', [`K${topRow}`, `K${hdrRow}`]);
+      styleMergedHeader(`B${topRow}:G${topRow}`, `B${topRow}`, brand, 'FFFFF2CC', [`B${topRow}`, `C${topRow}`, `D${topRow}`, `E${topRow}`, `F${topRow}`, `G${topRow}`]);
+      styleMergedHeader(`H${topRow}:J${topRow}`, `H${topRow}`, 'Rincian Tipe Pengiriman', 'FFD0E0E3', [`H${topRow}`, `I${topRow}`, `J${topRow}`]);
+      styleMergedHeader(`K${topRow}:L${topRow}`, `K${topRow}`, 'Status RTS', 'FFE2EFDA', [`K${topRow}`, `L${topRow}`]);
+      styleMergedHeader(`M${topRow}:M${hdrRow}`, `M${topRow}`, 'Grand Total', 'FFFFF2CC', [`M${topRow}`, `M${hdrRow}`]);
 
       [
         { col: 'B', text: 'Date', fill: 'FFD9EAD3' },
         { col: 'C', text: 'Keterangan', fill: 'FFD9EAD3' },
         { col: 'D', text: cfg.warehouseColLabel(brand, 'JKT'), fill: 'FFD9EAD3' },
         { col: 'E', text: cfg.warehouseColLabel(brand, 'SBY'), fill: 'FFD9EAD3' },
-        { col: 'F', text: 'Instant', fill: 'FFD0E0E3' },
-        { col: 'G', text: 'Same Day', fill: 'FFFFF2CC' },
-        { col: 'H', text: 'Reguler', fill: 'FFEFEFEF' },
-        { col: 'I', text: 'Sudah RTS', fill: 'FFE2EFDA' },
-        { col: 'J', text: 'Belum RTS', fill: 'FFFFF2CC' }
+        { col: 'F', text: cfg.warehouseColLabel(brand, 'Jogja'), fill: 'FFD9EAD3' },
+        { col: 'G', text: cfg.warehouseColLabel(brand, 'Makassar'), fill: 'FFD9EAD3' },
+        { col: 'H', text: 'Instant', fill: 'FFD0E0E3' },
+        { col: 'I', text: 'Same Day', fill: 'FFFFF2CC' },
+        { col: 'J', text: 'Reguler', fill: 'FFEFEFEF' },
+        { col: 'K', text: 'Sudah RTS', fill: 'FFE2EFDA' },
+        { col: 'L', text: 'Belum RTS', fill: 'FFFFF2CC' }
       ].forEach((h) => {
         const c = ws.getCell(`${h.col}${hdrRow}`);
         c.value = h.text;
@@ -1819,14 +1856,16 @@
 
         writeNumCell('D', rObj.JKT);
         writeNumCell('E', rObj.SBY);
-        writeNumCell('F', rObj.INSTANT);
-        writeNumCell('G', rObj['SAME DAY']);
-        writeNumCell('H', rObj.REGULER);
-        writeNumCell('I', rObj.rtsDone);
-        writeNumCell('J', rObj.rtsPending);
+        writeNumCell('F', rObj.JOGJA);
+        writeNumCell('G', rObj.MAKASSAR);
+        writeNumCell('H', rObj.INSTANT);
+        writeNumCell('I', rObj['SAME DAY']);
+        writeNumCell('J', rObj.REGULER);
+        writeNumCell('K', rObj.rtsDone);
+        writeNumCell('L', rObj.rtsPending);
 
-        const cTot = ws.getCell(`K${r}`);
-        cTot.value = { formula: `SUM(D${r}:E${r})`, result: rObj.total };
+        const cTot = ws.getCell(`M${r}`);
+        cTot.value = { formula: `SUM(D${r}:G${r})`, result: rObj.total };
         cTot.numFmt = '#,##0';
         cTot.font = { bold: true };
         cTot.border = THIN_BORDER;
@@ -1847,7 +1886,7 @@
         cNote.border = THIN_BORDER;
         if (fill) cNote.fill = fillSolid(fill);
 
-        const cols = ['D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'];
+        const cols = ['D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M'];
         cols.forEach((col, i) => {
           const cell = ws.getCell(`${col}${r}`);
           cell.value = formulasAndResults[i];
@@ -1855,7 +1894,7 @@
           cell.font = { bold: true };
           cell.border = THIN_BORDER;
           cell.alignment = { horizontal: 'center' };
-          if (col === 'K' && highlightTotalFill) cell.fill = fillSolid(highlightTotalFill);
+          if (col === 'M' && highlightTotalFill) cell.fill = fillSolid(highlightTotalFill);
           else if (fill) cell.fill = fillSolid(fill);
         });
       };
@@ -1872,12 +1911,14 @@
         [
           { formula: `SUM(D${startR}:D${blEndR})`, result: bl.JKT },
           { formula: `SUM(E${startR}:E${blEndR})`, result: bl.SBY },
-          { formula: `SUM(F${startR}:F${blEndR})`, result: bl.INSTANT },
-          { formula: `SUM(G${startR}:G${blEndR})`, result: bl['SAME DAY'] },
-          { formula: `SUM(H${startR}:H${blEndR})`, result: bl.REGULER },
-          { formula: `SUM(I${startR}:I${blEndR})`, result: bl.rtsDone },
-          { formula: `SUM(J${startR}:J${blEndR})`, result: bl.rtsPending },
-          { formula: `SUM(K${startR}:K${blEndR})`, result: bl.total }
+          { formula: `SUM(F${startR}:F${blEndR})`, result: bl.JOGJA },
+          { formula: `SUM(G${startR}:G${blEndR})`, result: bl.MAKASSAR },
+          { formula: `SUM(H${startR}:H${blEndR})`, result: bl.INSTANT },
+          { formula: `SUM(I${startR}:I${blEndR})`, result: bl['SAME DAY'] },
+          { formula: `SUM(J${startR}:J${blEndR})`, result: bl.REGULER },
+          { formula: `SUM(K${startR}:K${blEndR})`, result: bl.rtsDone },
+          { formula: `SUM(L${startR}:L${blEndR})`, result: bl.rtsPending },
+          { formula: `SUM(M${startR}:M${blEndR})`, result: bl.total }
         ],
         'FFF4F6F2',
         null
@@ -1890,12 +1931,14 @@
         [
           { formula: `D${endR}`, result: cur.JKT },
           { formula: `E${endR}`, result: cur.SBY },
-          { formula: `F${endR}`, result: cur.INSTANT },
-          { formula: `G${endR}`, result: cur['SAME DAY'] },
-          { formula: `H${endR}`, result: cur.REGULER },
-          { formula: `I${endR}`, result: cur.rtsDone },
-          { formula: `J${endR}`, result: cur.rtsPending },
-          { formula: `K${endR}`, result: cur.total }
+          { formula: `F${endR}`, result: cur.JOGJA },
+          { formula: `G${endR}`, result: cur.MAKASSAR },
+          { formula: `H${endR}`, result: cur.INSTANT },
+          { formula: `I${endR}`, result: cur['SAME DAY'] },
+          { formula: `J${endR}`, result: cur.REGULER },
+          { formula: `K${endR}`, result: cur.rtsDone },
+          { formula: `L${endR}`, result: cur.rtsPending },
+          { formula: `M${endR}`, result: cur.total }
         ],
         'FFFFF9E6',
         null
@@ -1908,12 +1951,14 @@
         [
           { formula: `SUM(D${startR}:D${endR})`, result: tot.JKT },
           { formula: `SUM(E${startR}:E${endR})`, result: tot.SBY },
-          { formula: `SUM(F${startR}:F${endR})`, result: tot.INSTANT },
-          { formula: `SUM(G${startR}:G${endR})`, result: tot['SAME DAY'] },
-          { formula: `SUM(H${startR}:H${endR})`, result: tot.REGULER },
-          { formula: `SUM(I${startR}:I${endR})`, result: tot.rtsDone },
-          { formula: `SUM(J${startR}:J${endR})`, result: tot.rtsPending },
-          { formula: `SUM(K${startR}:K${endR})`, result: tot.total }
+          { formula: `SUM(F${startR}:F${endR})`, result: tot.JOGJA },
+          { formula: `SUM(G${startR}:G${endR})`, result: tot.MAKASSAR },
+          { formula: `SUM(H${startR}:H${endR})`, result: tot.INSTANT },
+          { formula: `SUM(I${startR}:I${endR})`, result: tot['SAME DAY'] },
+          { formula: `SUM(J${startR}:J${endR})`, result: tot.REGULER },
+          { formula: `SUM(K${startR}:K${endR})`, result: tot.rtsDone },
+          { formula: `SUM(L${startR}:L${endR})`, result: tot.rtsPending },
+          { formula: `SUM(M${startR}:M${endR})`, result: tot.total }
         ],
         'FFEFEFEF',
         'FFF4CCCC'
@@ -1935,14 +1980,16 @@
       { width: 4 },  // A
       { width: 18 }, // B Date / Label
       { width: 28 }, // C Keterangan
-      { width: 28 }, // D JKT
-      { width: 28 }, // E SBY
-      { width: 12 }, // F Instant
-      { width: 12 }, // G Same Day
-      { width: 12 }, // H Reguler
-      { width: 13 }, // I Sudah RTS
-      { width: 13 }, // J Belum RTS
-      { width: 15 }  // K Grand Total
+      { width: 24 }, // D JKT
+      { width: 24 }, // E SBY
+      { width: 24 }, // F Jogja
+      { width: 26 }, // G Makassar
+      { width: 12 }, // H Instant
+      { width: 12 }, // I Same Day
+      { width: 12 }, // J Reguler
+      { width: 13 }, // K Sudah RTS
+      { width: 13 }, // L Belum RTS
+      { width: 15 }  // M Grand Total
     ];
   }
 
@@ -2361,6 +2408,10 @@
       .join(' · ');
     document.getElementById('kpiJktCount').textContent = sum.totals.JKT;
     document.getElementById('kpiSbyCount').textContent = sum.totals.SBY;
+    const kpiJogjaEl = document.getElementById('kpiJogjaCount');
+    if (kpiJogjaEl) kpiJogjaEl.textContent = sum.totals.JOGJA;
+    const kpiMakassarEl = document.getElementById('kpiMakassarCount');
+    if (kpiMakassarEl) kpiMakassarEl.textContent = sum.totals.MAKASSAR;
     const whSubEl = document.getElementById('kpiWarehouseSub');
     if (whSubEl) whSubEl.textContent = data.warehouseSummaryLabel;
     document.getElementById('kpiPriorityCount').textContent =
@@ -2442,6 +2493,7 @@
       o.orderId.toLowerCase().includes(q) ||
       o.trackingId.toLowerCase().includes(q) ||
       o.warehouseName.toLowerCase().includes(q) ||
+      o.warehouseRegion.toLowerCase().includes(q) ||
       o.deliveryCategory.toLowerCase().includes(q) ||
       (o.isRtsReady ? 'sudah rts' : 'belum rts').includes(q) ||
       (o.rtsDisplayLabel || '').toLowerCase().includes(q) ||
@@ -2682,7 +2734,7 @@
           <tr>
             <td class="mono text-center">${escapeHtml(order.dateSlash)}</td>
             <td class="mono">${escapeHtml(order.orderId)}</td>
-            <td>${escapeHtml(order.warehouseName)}</td>
+            <td><span class="wh-badge wh-${order.warehouseRegion.toLowerCase()}">${escapeHtml(order.warehouseName)}</span></td>
             <td class="text-center">${renderTypeBadge(order.deliveryCategory)}</td>
             <td class="mono text-center">${escapeHtml(order.rtsDisplayLabel || order.rtsTs?.dateTimeDisplay || 'Belum RTS')}</td>
             <td class="text-center">${renderRtsStatusBadge(order)}</td>
@@ -2788,6 +2840,8 @@
           <td>${escapeHtml(r.roleLabel)}</td>
           <td class="text-center">${r.JKT === 0 ? '-' : r.JKT}</td>
           <td class="text-center">${r.SBY === 0 ? '-' : r.SBY}</td>
+          <td class="text-center">${r.JOGJA === 0 ? '-' : r.JOGJA}</td>
+          <td class="text-center">${r.MAKASSAR === 0 ? '-' : r.MAKASSAR}</td>
           <td class="text-center">${r.INSTANT === 0 ? '-' : r.INSTANT}</td>
           <td class="text-center">${r['SAME DAY'] === 0 ? '-' : r['SAME DAY']}</td>
           <td class="text-center">${r.REGULER === 0 ? '-' : r.REGULER}</td>
@@ -2808,7 +2862,7 @@
           <table class="excel-table">
             <thead>
               <tr>
-                <th colspan="4" class="hdr-yellow text-center">${escapeHtml(brand)}</th>
+                <th colspan="6" class="hdr-yellow text-center">${escapeHtml(brand)}</th>
                 <th colspan="3" class="hdr-cyan text-center">Rincian Tipe Pengiriman</th>
                 <th colspan="2" class="hdr-green text-center">Status RTS</th>
                 <th rowspan="2" class="hdr-yellow text-center">Grand Total</th>
@@ -2818,6 +2872,8 @@
                 <th class="hdr-green text-center">Keterangan</th>
                 <th class="hdr-green text-center">${escapeHtml(cfg.warehouseColLabel(brand, 'JKT'))}</th>
                 <th class="hdr-green text-center">${escapeHtml(cfg.warehouseColLabel(brand, 'SBY'))}</th>
+                <th class="hdr-green text-center">${escapeHtml(cfg.warehouseColLabel(brand, 'Jogja'))}</th>
+                <th class="hdr-green text-center">${escapeHtml(cfg.warehouseColLabel(brand, 'Makassar'))}</th>
                 <th class="hdr-cyan text-center">Instant</th>
                 <th class="hdr-yellow text-center">Same Day</th>
                 <th class="hdr-gray text-center">Reguler</th>
@@ -2832,6 +2888,8 @@
                 <td>H-2 &amp; H-1 (${escapeHtml(summary.rows[0].dateSlash)} – ${escapeHtml(summary.rows[1].dateSlash)})</td>
                 <td class="text-center">${bl.JKT}</td>
                 <td class="text-center">${bl.SBY}</td>
+                <td class="text-center">${bl.JOGJA}</td>
+                <td class="text-center">${bl.MAKASSAR}</td>
                 <td class="text-center">${bl.INSTANT}</td>
                 <td class="text-center">${bl['SAME DAY']}</td>
                 <td class="text-center">${bl.REGULER}</td>
@@ -2844,6 +2902,8 @@
                 <td>Tanggal H (${escapeHtml(cur.dateSlash)})</td>
                 <td class="text-center">${cur.JKT}</td>
                 <td class="text-center">${cur.SBY}</td>
+                <td class="text-center">${cur.JOGJA}</td>
+                <td class="text-center">${cur.MAKASSAR}</td>
                 <td class="text-center">${cur.INSTANT}</td>
                 <td class="text-center">${cur['SAME DAY']}</td>
                 <td class="text-center">${cur.REGULER}</td>
@@ -2856,6 +2916,8 @@
                 <td class="font-bold">Grand Total H-2 s/d H</td>
                 <td class="text-center font-bold">${tot.JKT}</td>
                 <td class="text-center font-bold">${tot.SBY}</td>
+                <td class="text-center font-bold">${tot.JOGJA}</td>
+                <td class="text-center font-bold">${tot.MAKASSAR}</td>
                 <td class="text-center font-bold">${tot.INSTANT}</td>
                 <td class="text-center font-bold">${tot['SAME DAY']}</td>
                 <td class="text-center font-bold">${tot.REGULER}</td>

@@ -492,6 +492,13 @@ code {
 .kpi-value, .kpi-value-sm, .kpi-value-split { margin: 4px 0; font-size: 26px; font-weight: 680; }
 .kpi-value-sm { font-size: 14px; }
 .kpi-value-split { display: flex; flex-wrap: wrap; gap: 6px; font-size: 17px; }
+.kpi-value-split.kpi-wh-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 10px;
+  font-size: 14px;
+  line-height: 1.4;
+}
 .kpi-value-split .divider { color: var(--strong-line); }
 .kpi-sub { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 
@@ -617,6 +624,8 @@ code {
 
 .wh-jkt { color: #245747; background: var(--mint); }
 .wh-sby { color: #70532b; background: var(--sand); }
+.wh-jogja { color: #2e4a6b; background: #e8eff7; }
+.wh-makassar { color: #6e3b4e; background: #f6eaee; }
 
 .type-badge, .rts-badge {
   display: inline-block;
