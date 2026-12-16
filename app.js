@@ -153,11 +153,8 @@
       opt2SheetLabel: '2 sheet · Pesanan dan TikTok',
       backlogTabLabel: 'Backlog TikTok',
       backlogSheetName: 'BACK LOG TIKTOK',
-      rekapBannerTitle: 'REKAP BACKLOG MARKETPLACE',
       openStatusLabel: 'To ship',
       rtsColumnLabel: 'RTS Time',
-      rtsHint: 'Sudah RTS = sudah ada RTS Time  |  Belum RTS = belum diproses RTS',
-      rtsHintUi: 'Sudah RTS / Belum RTS: status kelengkapan RTS Time per pesanan.',
       exportFilePrefix: 'Backlog Marketplace',
       masterChannelPrefix: (brand) => `Tiktok & Tokopedia ${brand}`,
       warehouseColLabel: (brand, region) => `Tiktok ${brand} & Tokopedia ${brand} ${region}`
@@ -181,11 +178,8 @@
       opt2SheetLabel: '2 sheet · Pesanan dan Shopee',
       backlogTabLabel: 'Backlog Shopee',
       backlogSheetName: 'BACK LOG SHOPEE',
-      rekapBannerTitle: 'REKAP BACKLOG SHOPEE',
       openStatusLabel: 'Perlu Dikirim',
       rtsColumnLabel: 'RTS / Atur Kirim',
-      rtsHint: 'Sudah RTS = sudah atur pengiriman / no. resi terbit  |  Belum RTS = belum atur pengiriman',
-      rtsHintUi: 'Sudah RTS / Belum RTS: status pengaturan kirim & nomor resi Shopee per pesanan.',
       exportFilePrefix: 'Backlog Shopee',
       masterChannelPrefix: (brand) => `Shopee ${brand}`,
       warehouseColLabel: (brand, region) => `Shopee ${brand} ${region}`
@@ -2807,8 +2801,8 @@
         return `
       <div class="sheet-box">
         <div class="sheet-box-title yellow-hdr">
-          <span>${escapeHtml(brand)} — Rekap Backlog H-2 s/d ${data.isRefToday ? 'Hari Ini' : 'Tanggal Acuan'}</span>
-          <small>Rumus SUM otomatis 3 baris (H-2 s/d H)</small>
+          <span>${escapeHtml(brand)}</span>
+          <small>H-2 s/d ${data.isRefToday ? 'Hari Ini' : 'Tanggal Acuan'}</small>
         </div>
         <div class="table-scroll">
           <table class="excel-table">

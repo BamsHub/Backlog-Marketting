@@ -1,5 +1,5 @@
-import { parsePurchaseOrder } from './po-parser.mjs';
-import { createMasterTemplateWorkbook, createWorkbook, readMasterWorkbook } from './po-workbook.mjs';
+import { parsePurchaseOrder } from './po-parser.mjs?v=20261216_0916';
+import { createMasterTemplateWorkbook, createWorkbook, readMasterWorkbook } from './po-workbook.mjs?v=20261216_0916';
 
 if (typeof Uint8Array !== 'undefined' && !Uint8Array.prototype.toHex) {
   Uint8Array.prototype.toHex = function () {
