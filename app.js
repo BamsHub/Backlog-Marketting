@@ -552,14 +552,14 @@
     };
   }
 
-  const BASELINE_WAREHOUSE_KEYS = ['JKT', 'SBY', 'JOGJA', 'MAKASSAR'];
+  const BASELINE_WAREHOUSE_KEYS = ['JKT', 'SBY', 'JOGJA', 'MAKASSAR', 'MEDAN'];
   const KNOWN_WAREHOUSE_RULES = [
     { key: 'JKT', label: 'JKT', test: (w) => /\b(?:cakung|jakarta|jkt|marunda|sunter|pulogadung|cilincing|jabodetabek|warehouse1|default|utama)\b/.test(w) || w.includes('cakung') || w.includes('jakarta') },
     { key: 'MALANG', label: 'Malang', test: (w) => w.includes('malang') || /(?:^|[\s_\-\/()])mlg(?:$|[\s_\-\/()])/.test(w) },
     { key: 'SBY', label: 'SBY', test: (w) => w.includes('surabaya') || w.includes('sby') || w.includes('sier') || w.includes('rungkut') || w.includes('sidoarjo') || w.includes('gresik') || w.includes('jatim') || w.includes('jawa timur') },
     { key: 'JOGJA', label: 'Jogja', test: (w) => w.includes('jogja') || w.includes('yogya') || w.includes('sleman') || w.includes('bantul') || /(?:^|[\s_\-\/()])(?:jog|yog|ygy|diy)(?:$|[\s_\-\/()])/.test(w) },
     { key: 'MAKASSAR', label: 'Makassar', test: (w) => w.includes('makassar') || w.includes('makasar') || w.includes('ujung pandang') || w.includes('sulsel') || w.includes('sulawesi selatan') || /(?:^|[\s_\-\/()])(?:mks|upg)(?:$|[\s_\-\/()])/.test(w) },
-    { key: 'MEDAN', label: 'Medan', test: (w) => w.includes('medan') || w.includes('deli serdang') || w.includes('sumut') || w.includes('sumatera utara') || /(?:^|[\s_\-\/()])mdn(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'MEDAN', label: 'Medan', test: (w) => w.includes('medan') || w.includes('deli serdang') || w.includes('tanjung morawa') || w.includes('sumut') || w.includes('sumatera utara') || /(?:^|[\s_\-\/()])mdn(?:$|[\s_\-\/()])/.test(w) },
     { key: 'SEMARANG', label: 'Semarang', test: (w) => w.includes('semarang') || w.includes('jateng') || w.includes('jawa tengah') || /(?:^|[\s_\-\/()])smg(?:$|[\s_\-\/()])/.test(w) },
     { key: 'BANDUNG', label: 'Bandung', test: (w) => w.includes('bandung') || w.includes('cimahi') || w.includes('jabar') || w.includes('jawa barat') || /(?:^|[\s_\-\/()])bdg(?:$|[\s_\-\/()])/.test(w) },
     { key: 'BALI', label: 'Bali', test: (w) => w.includes('denpasar') || w.includes('badung') || /(?:^|[\s_\-\/()])(?:bali|dps)(?:$|[\s_\-\/()])/.test(w) },
