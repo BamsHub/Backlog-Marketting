@@ -1749,22 +1749,7 @@
       });
     };
 
-    writeInfoBanner(1, `${cfg.rekapBannerTitle} — ${data.activeBrandLabel}`, 'FFD9EAD3', { size: 11, bold: true });
-    writeInfoBanner(
-      2,
-      `Tanggal Hari Ini (WIB): ${data.todayWibFullId}  |  Periode Rekap (H-2 s/d H): ${data.periodLabel}  |  Waktu Data Ekspor: ${data.latestExportLabel} WIB  |  Waktu Unduh: ${data.downloadTimeLabel || '-'}`,
-      'FFF4F6F2'
-    );
-    writeInfoBanner(
-      3,
-      `Penjelasan: H-2 & H-1 = Backlog (pesanan 2 hari ke belakang belum terkirim)  |  H = ${data.isRefToday ? 'Pesanan Hari Ini' : 'Pesanan Hari Acuan'} (${data.refDateSlash})  |  ${cfg.rtsHint}`,
-      'FFFFF9E6'
-    );
-    ws.getRow(1).height = 24;
-    ws.getRow(2).height = 20;
-    ws.getRow(3).height = 24;
-
-    let nextRow = 5;
+    let nextRow = 2;
 
     blocks.forEach((summary) => {
       const brand = summary.brand;
@@ -1788,7 +1773,7 @@
         });
       };
 
-      styleMergedHeader(`B${topRow}:E${topRow}`, `B${topRow}`, `${brand} — Rekap Gudang`, 'FFFFF2CC', [`B${topRow}`, `C${topRow}`, `D${topRow}`, `E${topRow}`]);
+      styleMergedHeader(`B${topRow}:E${topRow}`, `B${topRow}`, brand, 'FFFFF2CC', [`B${topRow}`, `C${topRow}`, `D${topRow}`, `E${topRow}`]);
       styleMergedHeader(`F${topRow}:H${topRow}`, `F${topRow}`, 'Rincian Tipe Pengiriman', 'FFD0E0E3', [`F${topRow}`, `G${topRow}`, `H${topRow}`]);
       styleMergedHeader(`I${topRow}:J${topRow}`, `I${topRow}`, 'Status RTS', 'FFE2EFDA', [`I${topRow}`, `J${topRow}`]);
       styleMergedHeader(`K${topRow}:K${hdrRow}`, `K${topRow}`, 'Grand Total', 'FFFFF2CC', [`K${topRow}`, `K${hdrRow}`]);
@@ -2829,7 +2814,7 @@
           <table class="excel-table">
             <thead>
               <tr>
-                <th colspan="4" class="hdr-yellow text-center">${escapeHtml(brand)} — Rekap Gudang</th>
+                <th colspan="4" class="hdr-yellow text-center">${escapeHtml(brand)}</th>
                 <th colspan="3" class="hdr-cyan text-center">Rincian Tipe Pengiriman</th>
                 <th colspan="2" class="hdr-green text-center">Status RTS</th>
                 <th rowspan="2" class="hdr-yellow text-center">Grand Total</th>
@@ -2895,22 +2880,9 @@
       <div class="panel-toolbar">
         <div class="toolbar-left">
           <span class="sheet-tag">Sheet 3 · Backlog</span>
-          <span class="hint-text">Rekap per tanggal H-2, H-1 (Backlog), dan H (${data.isRefToday ? 'Pesanan Hari Ini' : 'Tanggal Acuan'}) sesuai nama brand.</span>
         </div>
         <div class="toolbar-right">
           <button type="button" class="btn-secondary" id="btnDownloadEnesisReference">${UI_ICONS.download}<span>Unduh Excel (3 Sheet)</span></button>
-        </div>
-      </div>
-
-      <div class="info-explain-box">
-        <div class="info-explain-row">
-          <span>Brand: <strong>${escapeHtml(data.activeBrandLabel)}</strong></span>
-          <span>Tanggal Hari Ini (WIB): <strong>${escapeHtml(data.todayWibFullId)}</strong></span>
-          <span>Periode Rekap: <strong>${escapeHtml(data.periodLabel)}</strong></span>
-          <span>Update File: <strong>${escapeHtml(data.latestExportLabel)} WIB</strong></span>
-        </div>
-        <div class="info-explain-row">
-          <span><strong>Backlog (H-2 &amp; H-1):</strong> pesanan 2 hari ke belakang yang masih perlu dikirim · <strong>${data.isRefToday ? 'Pesanan Hari Ini' : 'Pesanan Hari Acuan'} (H):</strong> pesanan tanggal ${escapeHtml(data.refDateSlash)} · <strong>${escapeHtml(cfg.rtsHintUi)}</strong></span>
         </div>
       </div>
 

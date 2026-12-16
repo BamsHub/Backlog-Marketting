@@ -487,8 +487,7 @@ export async function createMasterTemplateWorkbook(namespace) {
     { header: 'Inner master', key: 'innerMaster', width: 15 },
     { header: 'Stok BASE Cakung', key: 'stockCakung', width: 18 },
     { header: 'Stok BASE Utama', key: 'stockUtama', width: 18 },
-    { header: 'Stok BASE OM', key: 'stockOm', width: 16 },
-    { header: 'Catatan stok', key: 'stockNote', width: 34 }
+    { header: 'Stok BASE OM', key: 'stockOm', width: 16 }
   ];
 
   ws.addRow({
@@ -499,8 +498,7 @@ export async function createMasterTemplateWorkbook(namespace) {
     innerMaster: 24,
     stockCakung: 240,
     stockUtama: 0,
-    stockOm: 0,
-    stockNote: 'Baris contoh — ganti dengan data asli'
+    stockOm: 0
   });
   ws.addRow({
     barcode: '8990000000028',
@@ -510,8 +508,7 @@ export async function createMasterTemplateWorkbook(namespace) {
     innerMaster: 12,
     stockCakung: 120,
     stockUtama: 48,
-    stockOm: 0,
-    stockNote: 'Baris contoh — ganti dengan data asli'
+    stockOm: 0
   });
 
   ws.getColumn('A').numFmt = '@';
@@ -535,7 +532,7 @@ export async function createMasterTemplateWorkbook(namespace) {
       cell.alignment = { vertical: 'middle' };
     });
   }
-  ws.autoFilter = 'A1:I3';
+  ws.autoFilter = 'A1:H3';
 
   const guide = wb.addWorksheet('Panduan Pengisian');
   guide.columns = [
@@ -552,12 +549,9 @@ export async function createMasterTemplateWorkbook(namespace) {
     ['Inner master', 'Opsional', 'Angka bulat', 'Isi PCS per karton (untuk konversi stok PCS <-> Karton). Contoh: 48'],
     ['Stok BASE Cakung', 'Opsional', 'Angka', 'Jumlah stok gudang Cakung (default dibaca PCS, bisa diganti Karton di UI)'],
     ['Stok BASE Utama', 'Opsional', 'Angka', 'Jumlah stok gudang Utama (kosongkan jika tidak dipakai)'],
-    ['Stok BASE OM', 'Opsional', 'Angka', 'Jumlah stok gudang OM (kosongkan jika tidak dipakai)'],
-    ['Catatan stok', 'Opsional', 'Teks', 'Catatan tambahan per produk (kosongkan jika tidak ada)']
+    ['Stok BASE OM', 'Opsional', 'Angka', 'Jumlah stok gudang OM (kosongkan jika tidak dipakai)']
   ];
   guideRows.forEach((r) => guide.addRow(r));
-  guide.addRow([]);
-  guide.addRow(['Catatan Kompatibilitas', '', '', 'Selain template ini, sistem juga langsung membaca file Master asli Borwita (sheet Master Barang + Master Price + Master Bundling) dan Price List Kino (BARCODE, KODE BI, NAMA BRG, PRICE PCS ex tax, ISI/CRT).']);
 
   guide.getRow(1).height = 28;
   guide.getRow(1).eachCell((cell) => {
