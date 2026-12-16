@@ -2,10 +2,12 @@
  * Aplikasi Pemroses Backlog Order Marketplace Multi-Channel & Multi-Brand
  * - Halaman 1: TikTok & Tokopedia (template raw OrderSKUList)
  * - Halaman 2: Shopee (template raw Order.all / sheet orders)
+ * - Halaman 3: Blibli (template raw Bulk Order / sheet Data)
+ * - Halaman 4: Lazada (template raw Export Order / sheet1)
  * - Mengecek otomatis 7 hari ke belakang s/d tanggal acuan (H-7 s/d H)
  * - Menghasilkan:
  *   1. Sheet "Nomer pesanan" (semua pesanan terbuka + Instant, Same Day, Reguler & Status RTS)
- *   2. Sheet "BACK LOG TIKTOK" / "BACK LOG SHOPEE" (jam 8:00, 11:00, 16:00 dan riwayat invoice)
+ *   2. Sheet "BACK LOG TIKTOK" / "BACK LOG SHOPEE" / "BACK LOG BLIBLI" / "BACK LOG LAZADA" (jam 8:00, 11:00, 16:00 dan riwayat invoice)
  *   3. Sheet "Backlog" (Rekap dinamis semua gudang per brand dan tanggal H-7 s/d H + Grand Total)
  *   4. Sheet "Invoice" (Template per gudang: Gudang, Tanggal, No. Invoice, Nomor Barcode/Resi, & kolom Diterima Gudang)
  */
@@ -185,6 +187,56 @@
       exportFilePrefix: 'Backlog Shopee',
       masterChannelPrefix: (brand) => `Shopee ${brand}`,
       warehouseColLabel: (brand, region) => `Shopee ${brand} ${region}`
+    },
+    blibli: {
+      id: 'blibli',
+      navLabel: 'Blibli',
+      channelLabel: 'Blibli Seller Center · Template Bulk Order (Data)',
+      heroTitleHtml: 'Rekap pesanan<br class="intro-break" /> Blibli untuk gudang',
+      heroSubtitle: 'Upload file raw bulk order (.xlsx) dari Blibli Seller Center, cek pesanan terbuka (Instant, Same Day, Reguler & RTS), lalu unduh rekap Excel.',
+      dropTitle: 'Tarik file pesanan Blibli ke sini',
+      dropSubtitle: 'Template raw Blibli Seller Center · bulk-order-download / Sheet Data (.xlsx, .xls, atau .csv).',
+      guideHeading: 'Cara pakai — Template Blibli',
+      step1Title: 'Ambil file pesanan Blibli',
+      step1DescHtml: 'Ekspor pesanan (<code>bulk-order-download-*.xlsx</code>, sheet <code>Data</code>) dari Blibli Seller Center.',
+      step2Title: 'Cek backlog 7 hari & RTS',
+      step2Desc: 'Memisahkan pesanan terbuka (Diterima & Menunggu Kurir, H-7 s/d Hari Ini), lokasi gudang, Grab Instant / Sameday, dan status RTS otomatis.',
+      step3Title: 'Unduh rekap Excel Blibli',
+      step3Desc: 'Daftar Instant, Same Day, Reguler & RTS, BACK LOG BLIBLI, rekap semua gudang, dan Sheet Invoice per gudang tersedia di satu file.',
+      refDateNote: '',
+      opt2SheetLabel: '2 sheet · Pesanan dan Blibli',
+      backlogTabLabel: 'Backlog Blibli',
+      backlogSheetName: 'BACK LOG BLIBLI',
+      openStatusLabel: 'Diterima / Menunggu Kurir',
+      rtsColumnLabel: 'RTS / Kurir',
+      exportFilePrefix: 'Backlog Blibli',
+      masterChannelPrefix: (brand) => `Blibli ${brand}`,
+      warehouseColLabel: (brand, region) => `Blibli ${brand} ${region}`
+    },
+    lazada: {
+      id: 'lazada',
+      navLabel: 'Lazada',
+      channelLabel: 'Lazada Seller Center · Template Export Order',
+      heroTitleHtml: 'Rekap pesanan<br class="intro-break" /> Lazada untuk gudang',
+      heroSubtitle: 'Upload file raw ekspor pesanan (.xlsx/.csv) dari Lazada Seller Center, cek pesanan terbuka (P2P Instant, Express Same Day, Reguler & RTS), lalu unduh rekap Excel.',
+      dropTitle: 'Tarik file pesanan Lazada ke sini',
+      dropSubtitle: 'Template raw Lazada Seller Center · Export Order (.xlsx, .xls, atau .csv).',
+      guideHeading: 'Cara pakai — Template Lazada',
+      step1Title: 'Ambil file pesanan Lazada',
+      step1DescHtml: 'Ekspor pesanan (<code>*.xlsx</code> / <code>*.csv</code> dengan kolom <code>orderNumber</code> &amp; <code>deliveryType</code>) dari Lazada Seller Center.',
+      step2Title: 'Cek backlog 7 hari & RTS',
+      step2Desc: 'Otomatis memetakan P2P (Instant), Express (Same Day), Standard/Economy (Reguler), serta status Belum RTS (packed) dan Sudah RTS (ready_to_ship).',
+      step3Title: 'Unduh rekap Excel Lazada',
+      step3Desc: 'Daftar Instant, Same Day, Reguler & RTS, BACK LOG LAZADA, rekap semua gudang, dan Sheet Invoice per gudang tersedia di satu file.',
+      refDateNote: '',
+      opt2SheetLabel: '2 sheet · Pesanan dan Lazada',
+      backlogTabLabel: 'Backlog Lazada',
+      backlogSheetName: 'BACK LOG LAZADA',
+      openStatusLabel: 'Packed / Ready to Ship',
+      rtsColumnLabel: 'RTS Time',
+      exportFilePrefix: 'Backlog Lazada',
+      masterChannelPrefix: (brand) => `Lazada ${brand}`,
+      warehouseColLabel: (brand, region) => `Lazada ${brand} ${region}`
     }
   };
 
@@ -209,8 +261,11 @@
   // Application State per halaman template
   const pagesState = {
     tiktok: createPageState(),
-    shopee: createPageState()
+    shopee: createPageState(),
+    blibli: createPageState(),
+    lazada: createPageState()
   };
+  const VALID_BACKLOG_PAGES = new Set(['tiktok', 'shopee', 'blibli', 'lazada']);
   let activePage = 'tiktok';
   let state = pagesState.tiktok;
 
@@ -224,8 +279,23 @@
     return String(n).padStart(2, '0');
   }
 
+  const MONTH_NAME_MAP = {
+    jan: 1, january: 1, januari: 1,
+    feb: 2, february: 2, februari: 2,
+    mar: 3, march: 3, maret: 3,
+    apr: 4, april: 4,
+    may: 5, mei: 5,
+    jun: 6, june: 6, juni: 6,
+    jul: 7, july: 7, juli: 7,
+    aug: 8, august: 8, agu: 8, agustus: 8,
+    sep: 9, sept: 9, september: 9,
+    oct: 10, october: 10, okt: 10, oktober: 10,
+    nov: 11, november: 11,
+    dec: 12, december: 12, des: 12, desember: 12
+  };
+
   /**
-   * Parse tanggal/waktu TikTok secara eksplisit (DD/MM/YYYY HH:mm:ss, YYYY-MM-DD HH:mm:ss, atau Excel serial)
+   * Parse tanggal/waktu secara eksplisit (DD/MM/YYYY HH:mm:ss, DD Mon YYYY HH:mm, YYYY-MM-DD HH:mm:ss, atau Excel serial)
    * TIDAK menggunakan new Date("09/12/2026") agar DD/MM tidak tertukar menjadi MM/DD!
    */
   function parseTikTokDateTime(raw) {
@@ -244,6 +314,16 @@
     if (m) {
       const [, day, month, year, hour = '0', minute = '0', second = '0'] = m;
       return makeTimestampObj(+year, +month, +day, +hour, +minute, +second);
+    }
+
+    // Pattern 2: DD Mon YYYY [HH:mm[:ss]] (format Lazada: "16 Dec 2026 10:24")
+    m = str.match(/^(\d{1,2})[\s\-]+([A-Za-z]{3,9})[\s\-]+(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.\d+)?)?)?$/);
+    if (m) {
+      const [, day, monText, year, hour = '0', minute = '0', second = '0'] = m;
+      const month = MONTH_NAME_MAP[monText.toLowerCase()];
+      if (month) {
+        return makeTimestampObj(+year, month, +day, +hour, +minute, +second);
+      }
     }
 
     // Tanggal ISO tanpa offset sudah menggunakan WIB.
@@ -395,7 +475,8 @@
       .replace(/[._\-\/]+/g, ' ')
       .replace(/\bpart\s*\d+(?:\s*of\s*\d+)?\b/gi, ' ')
       .replace(/\b\d{1,2}\s*(?:jan(?:uari)?|feb(?:ruari)?|mar(?:et)?|apr(?:il)?|mei|jun(?:i)?|jul(?:i)?|agu(?:stus)?|sep(?:tember)?|okt(?:ober)?|nov(?:ember)?|des(?:ember)?)\s*(?:\d{2,4})?\b/gi, ' ')
-      .replace(/\b(?:all\s*orders?|orders?\s*all|semua\s*pesanan|to\s*ship|toship|perlu\s*dikirim|untuk\s*dikirim|siap\s*dikirim|sedang\s*dikemas|belum\s*bayar|orderskulist|backlog|marketplace|tiktok|tokopedia|shopee|shop|export|orders?|all|pesanan|untuk|dikirim|perlu|siap|belum|sedang|selesai|batal|creation|created|paid|date|time|tanggal|waktu|data|rekap|report|list|detail|summary|copy|final|revisi|raw|template|synthetic|test|part|of|unpaid|shipped|shipping|completed|cancelled|canceled|return|refund)\b/gi, ' ')
+      .replace(/\b[a-f0-9]{16,}\b/gi, ' ')
+      .replace(/\b(?:all\s*orders?|orders?\s*all|semua\s*pesanan|to\s*ship|toship|perlu\s*dikirim|untuk\s*dikirim|siap\s*dikirim|sedang\s*dikemas|belum\s*bayar|orderskulist|backlog|marketplace|tiktok|tokopedia|shopee|blibli|lazada|bulk|download|seller|center|shop|export|orders?|all|pesanan|untuk|dikirim|perlu|siap|belum|sedang|selesai|batal|creation|created|paid|date|time|tanggal|waktu|data|rekap|report|list|detail|summary|copy|final|revisi|raw|template|synthetic|test|part|of|unpaid|shipped|shipping|completed|cancelled|canceled|return|refund)\b/gi, ' ')
       .replace(/\(\s*\d+\s*\)/g, ' ')
       .replace(/\b\d+\b/g, ' ')
       .replace(/\s+/g, ' ')
@@ -489,8 +570,45 @@
 
   // ==================== BUSINESS CLASSIFIERS ====================
 
-  function isToShipStatus(status) {
+  function isToShipStatus(status, platform = 'tiktok') {
     const s = String(status || '').trim().toLowerCase();
+    if (platform === 'blibli') {
+      return (
+        s === 'diterima' ||
+        s === 'pesanan diterima' ||
+        s === 'menunggu kurir' ||
+        s === 'menunggu pickup' ||
+        s === 'menunggu pick up' ||
+        s === 'siap dikirim' ||
+        s === 'pesanan baru' ||
+        s === 'baru' ||
+        s === 'diproses' ||
+        s === 'dalam proses' ||
+        s === 'dalam pengemasan' ||
+        s === 'sedang dikemas' ||
+        s === 'menunggu pengiriman' ||
+        s === 'perlu dikirim' ||
+        s === 'perlu diproses' ||
+        s === 'order received' ||
+        s === 'awaiting courier' ||
+        s === 'ready to ship'
+      );
+    }
+    if (platform === 'lazada') {
+      return (
+        s === 'pending' ||
+        s === 'unpacked' ||
+        s === 'topack' ||
+        s === 'to_pack' ||
+        s === 'packed' ||
+        s === 'repacked' ||
+        s === 'ready_to_ship' ||
+        s === 'ready to ship' ||
+        s === 'awaiting_collection' ||
+        s === 'perlu dikirim' ||
+        s === 'siap dikirim'
+      );
+    }
     return (
       s === 'to ship' ||
       s === 'ready to ship' ||
@@ -509,18 +627,59 @@
     );
   }
 
-  function isCancelledStatus(status) {
+  function isCancelledStatus(status, platform = 'tiktok') {
     const s = String(status || '').trim().toLowerCase();
+    if (platform === 'lazada') {
+      return (
+        s === 'batal' ||
+        s.startsWith('dibatalkan') ||
+        s.startsWith('cancel') ||
+        s === 'failed_delivery' ||
+        s === 'failed' ||
+        s === 'returned' ||
+        s === 'lost_by_3pl' ||
+        s === 'damaged_by_3pl'
+      );
+    }
+    if (platform === 'blibli') {
+      return s === 'batal' || s.startsWith('dibatalkan') || s.startsWith('cancel') || s === 'ditolak' || s === 'gagal' || s === 'retur' || s === 'dikembalikan';
+    }
     return s === 'batal' || s.startsWith('dibatalkan') || s.startsWith('cancel');
   }
 
-  function isUnpaidStatus(status) {
+  function isUnpaidStatus(status, platform = 'tiktok') {
     const s = String(status || '').trim().toLowerCase();
+    if (platform === 'lazada') {
+      return s === 'unpaid' || s === 'pending_payment' || s === 'belum bayar';
+    }
     return s === 'belum bayar' || s === 'unpaid' || s === 'to pay' || s === 'menunggu pembayaran';
   }
 
-  function isShopeeDispatchedStatus(status) {
+  function isShopeeDispatchedStatus(status, platform = 'shopee') {
     const s = String(status || '').trim().toLowerCase();
+    if (platform === 'blibli') {
+      return (
+        s === 'terkirim' ||
+        s === 'dikirim' ||
+        s === 'dalam pengiriman' ||
+        s === 'sedang dikirim' ||
+        s === 'telah dikirim' ||
+        s === 'selesai' ||
+        s === 'delivered' ||
+        s === 'shipped' ||
+        s === 'completed'
+      );
+    }
+    if (platform === 'lazada') {
+      return (
+        s === 'shipped' ||
+        s === 'delivered' ||
+        s === 'confirmed' ||
+        s === 'completed' ||
+        s === 'in_transit' ||
+        s === 'shipped_back'
+      );
+    }
     return (
       s === 'sedang dikirim' ||
       s === 'telah dikirim' ||
@@ -535,7 +694,24 @@
     );
   }
 
-  function buildOrderRtsInfo(platform, isToShip, rtsTs, trackingId, pickupMode) {
+  function isBlibliRtsReadyStatus(status) {
+    const s = String(status || '').trim().toLowerCase();
+    return (
+      s === 'menunggu kurir' ||
+      s === 'siap dikirim' ||
+      s === 'menunggu pickup' ||
+      s === 'menunggu pick up' ||
+      s === 'ready to ship' ||
+      s === 'awaiting courier'
+    );
+  }
+
+  function isLazadaRtsReadyStatus(status) {
+    const s = String(status || '').trim().toLowerCase();
+    return s === 'ready_to_ship' || s === 'ready to ship';
+  }
+
+  function buildOrderRtsInfo(platform, isToShip, rtsTs, trackingId, pickupMode, orderStatus = '') {
     if (platform === 'shopee') {
       if (rtsTs) {
         return { isRtsReady: true, rtsDisplayLabel: rtsTs.dateTimeDisplay };
@@ -545,6 +721,24 @@
         return {
           isRtsReady: true,
           rtsDisplayLabel: pickupMode ? `Resi Terbit (${pickupMode})` : 'Resi Terbit'
+        };
+      }
+      return { isRtsReady: false, rtsDisplayLabel: 'Belum RTS' };
+    }
+    if (platform === 'blibli') {
+      if (isToShip && isBlibliRtsReadyStatus(orderStatus)) {
+        return {
+          isRtsReady: true,
+          rtsDisplayLabel: rtsTs ? rtsTs.dateTimeDisplay : (String(orderStatus || '').trim() || 'Menunggu Kurir')
+        };
+      }
+      return { isRtsReady: false, rtsDisplayLabel: 'Belum RTS' };
+    }
+    if (platform === 'lazada') {
+      if (isToShip && isLazadaRtsReadyStatus(orderStatus)) {
+        return {
+          isRtsReady: true,
+          rtsDisplayLabel: rtsTs ? rtsTs.dateTimeDisplay : 'Ready to Ship'
         };
       }
       return { isRtsReady: false, rtsDisplayLabel: 'Belum RTS' };
@@ -616,21 +810,32 @@
       .join(' ');
   }
 
-  function classifyWarehouseInfo(whName) {
+  function classifyWarehouseInfo(whName, whAddress = '') {
     const raw = String(whName || '').replace(/\s+/g, ' ').trim();
-    if (!raw || raw === '-') return { key: 'JKT', label: 'JKT' };
-    const w = raw.toLowerCase();
-    // Cek kota satelit / daerah spesifik dulu sebelum fallback JKT, kecuali Jakarta/Cakung sendiri
+    const rawAddr = String(whAddress || '').replace(/\s+/g, ' ').trim();
+    if ((!raw || raw === '-') && (!rawAddr || rawAddr === '-')) return { key: 'JKT', label: 'JKT' };
     const orderToCheck = [
       ...KNOWN_WAREHOUSE_RULES.filter((r) => r.key !== 'JKT'),
       KNOWN_WAREHOUSE_RULES[0]
     ];
-    for (const rule of orderToCheck) {
-      if (rule.test(w)) {
-        return { key: rule.key, label: rule.label };
+    if (raw && raw !== '-') {
+      const w = raw.toLowerCase();
+      for (const rule of orderToCheck) {
+        if (rule.test(w)) {
+          return { key: rule.key, label: rule.label };
+        }
       }
     }
-    const label = formatWarehouseDynamicLabel(raw);
+    // Fallback alamat pengambilan (khusus Blibli saat "Lokasi pengambilan" hanya berisi nama PT/brand)
+    if (rawAddr && rawAddr !== '-') {
+      const a = rawAddr.toLowerCase();
+      for (const rule of orderToCheck) {
+        if (rule.test(a)) {
+          return { key: rule.key, label: rule.label };
+        }
+      }
+    }
+    const label = formatWarehouseDynamicLabel(raw || rawAddr);
     const key = label.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'LAINNYA';
     return { key, label: label || 'Lainnya' };
   }
@@ -675,7 +880,28 @@
     return out;
   }
 
-  function classifyDeliveryType(deliveryOption, shippingProvider) {
+  function classifyDeliveryType(deliveryOption, shippingProvider, platform = 'tiktok') {
+    if (platform === 'lazada') {
+      for (const source of [deliveryOption, shippingProvider]) {
+        const label = normalizeHeader(source);
+        if (!label) continue;
+        if (/same[\s_-]*day|\bhari yang sama\b/.test(label)) return 'SAME DAY';
+        if (label.includes('instan') || /\bp2p\b/.test(label)) return 'INSTANT';
+        if (/\bexpress\b/.test(label)) return 'SAME DAY';
+        if (/\b(?:regular|reguler|standard|standar|economy|ekonomi|hemat|kargo|cargo|bulky)\b/.test(label)) return 'REGULER';
+      }
+      return 'REGULER';
+    }
+    if (platform === 'blibli') {
+      for (const source of [deliveryOption, shippingProvider]) {
+        const label = normalizeHeader(source);
+        if (!label) continue;
+        if (/same[\s_-]*day|\bhari yang sama\b/.test(label)) return 'SAME DAY';
+        if (label.includes('instan') || /\b2\s*jam\s*sampai\b/.test(label)) return 'INSTANT';
+        if (/\b(?:regular|reguler|standard|standar|economy|ekonomi|hemat|kargo|cargo|trucking|besok sampai|next[\s_-]*day)\b/.test(label)) return 'REGULER';
+      }
+      return 'REGULER';
+    }
     for (const source of [deliveryOption, shippingProvider]) {
       const label = normalizeHeader(source);
       if (/same[\s_-]*day|\bhari yang sama\b/.test(label)) return 'SAME DAY';
@@ -740,15 +966,34 @@
           headerMap['no. pesanan'] !== undefined ||
           headerMap['nomor pesanan'] !== undefined ||
           headerMap['no pesanan'] !== undefined ||
+          headerMap['ordernumber'] !== undefined ||
           headerMap['invoice'] !== undefined;
         const hasStatus =
           headerMap['order status'] !== undefined ||
-          headerMap['status pesanan'] !== undefined;
+          headerMap['status pesanan'] !== undefined ||
+          headerMap['status'] !== undefined;
 
         if (hasOrderId && hasStatus) {
           const lowerSheet = name.trim().toLowerCase();
           const isOrderSkuList = lowerSheet === 'orderskulist';
           const isShopeeSheet = lowerSheet === 'orders';
+          const hasLazadaCols =
+            headerMap['lazadaid'] !== undefined ||
+            headerMap['lazadasku'] !== undefined ||
+            headerMap['ordernumber'] !== undefined ||
+            headerMap['rtssla'] !== undefined ||
+            headerMap['ttssla'] !== undefined ||
+            (headerMap['deliverytype'] !== undefined && headerMap['shippingprovidertype'] !== undefined);
+          const hasBlibliCols =
+            headerMap['sku blibli'] !== undefined ||
+            headerMap['kode mta sku'] !== undefined ||
+            headerMap['nomor item pesanan'] !== undefined ||
+            headerMap['lokasi pengambilan'] !== undefined ||
+            headerMap['alamat pengambilan'] !== undefined ||
+            headerMap['nama logistik'] !== undefined ||
+            headerMap['nomor resi/awb'] !== undefined;
+          const isBlibliSheet = lowerSheet === 'data' && hasBlibliCols;
+          const isLazadaSheet = hasLazadaCols;
           const hasShopeeCols =
             headerMap['no. pesanan'] !== undefined ||
             headerMap['waktu pengiriman diatur'] !== undefined ||
@@ -762,11 +1007,15 @@
             headerMap['rts time'] !== undefined ||
             headerMap['delivery option'] !== undefined ||
             headerMap['order substatus'] !== undefined ||
-            (headerMap['order id'] !== undefined && !hasShopeeCols);
-          const platform =
-            (isShopeeSheet || hasShopeeCols) && !isOrderSkuList && !hasTiktokCols
-              ? 'shopee'
-              : 'tiktok';
+            (headerMap['order id'] !== undefined && !hasShopeeCols && !hasBlibliCols && !hasLazadaCols);
+          let platform = 'tiktok';
+          if (hasLazadaCols) {
+            platform = 'lazada';
+          } else if (hasBlibliCols) {
+            platform = 'blibli';
+          } else if ((isShopeeSheet || hasShopeeCols) && !isOrderSkuList && !hasTiktokCols) {
+            platform = 'shopee';
+          }
           const rowSpan = range.e.r - r;
           candidates.push({
             sheetName: name,
@@ -776,6 +1025,8 @@
             headerMap,
             isOrderSkuList,
             isShopeeSheet,
+            isBlibliSheet,
+            isLazadaSheet,
             platform,
             rowSpan
           });
@@ -786,19 +1037,27 @@
 
     if (candidates.length === 0) {
       throw new Error(
-        'Tidak ditemukan sheet template pesanan TikTok ("OrderSKUList" / "Order ID") atau Shopee ("orders" / "No. Pesanan"). Pastikan file berasal dari Export Order Seller Center.'
+        'Tidak ditemukan sheet template pesanan TikTok ("OrderSKUList"), Shopee ("orders"), Blibli ("Data" / "Nomor pesanan"), atau Lazada ("orderNumber"). Pastikan file berasal dari Export Order Seller Center.'
       );
     }
 
     candidates.sort((a, b) => {
-      const aExact = preferredPlatform === 'shopee' ? a.isShopeeSheet : a.isOrderSkuList;
-      const bExact = preferredPlatform === 'shopee' ? b.isShopeeSheet : b.isOrderSkuList;
+      const isExactForPref = (cand) => {
+        if (preferredPlatform === 'shopee') return cand.isShopeeSheet;
+        if (preferredPlatform === 'blibli') return cand.isBlibliSheet;
+        if (preferredPlatform === 'lazada') return cand.isLazadaSheet;
+        return cand.isOrderSkuList;
+      };
+      const aExact = isExactForPref(a);
+      const bExact = isExactForPref(b);
       if (aExact !== bExact) return aExact ? -1 : 1;
       const aMatch = a.platform === preferredPlatform;
       const bMatch = b.platform === preferredPlatform;
       if (aMatch !== bMatch) return aMatch ? -1 : 1;
       if (a.isOrderSkuList !== b.isOrderSkuList) return a.isOrderSkuList ? -1 : 1;
       if (a.isShopeeSheet !== b.isShopeeSheet) return a.isShopeeSheet ? -1 : 1;
+      if (a.isBlibliSheet !== b.isBlibliSheet) return a.isBlibliSheet ? -1 : 1;
+      if (a.isLazadaSheet !== b.isLazadaSheet) return a.isLazadaSheet ? -1 : 1;
       return b.rowSpan - a.rowSpan;
     });
 
@@ -824,26 +1083,28 @@
     const { sheet, range, headerRow, headerMap, sheetName, platform } = target;
 
     const cols = {
-      orderId: pickCol(headerMap, ['order id', 'id pesanan', 'order sn', 'no. pesanan', 'nomor pesanan', 'no pesanan', 'invoice']),
-      orderStatus: pickCol(headerMap, ['order status', 'status pesanan']),
+      orderId: pickCol(headerMap, ['order id', 'id pesanan', 'order sn', 'no. pesanan', 'nomor pesanan', 'no pesanan', 'ordernumber', 'invoice']),
+      orderStatus: pickCol(headerMap, ['order status', 'status pesanan', 'status']),
       orderSubstatus: pickCol(headerMap, ['order substatus', 'substatus pesanan']),
-      pickupMode: pickCol(headerMap, ['antar ke counter/ pick-up', 'antar ke counter/pick-up', 'shipment method']),
+      pickupMode: pickCol(headerMap, ['antar ke counter/ pick-up', 'antar ke counter/pick-up', 'shipment method', 'metode pengiriman']),
       shipByTime: pickCol(headerMap, ['pesanan harus dikirimkan sebelum (menghindari keterlambatan)', 'ship by date', 'batas waktu pengiriman']),
-      createdTime: pickCol(headerMap, ['created time', 'order creation date', 'waktu pesanan dibuat', 'waktu dibuat', 'tanggal dibuat']),
+      createdTime: pickCol(headerMap, ['created time', 'order creation date', 'waktu pesanan dibuat', 'waktu dibuat', 'tanggal dibuat', 'tanggal pesanan', 'createtime']),
+      updateTime: pickCol(headerMap, ['updatetime', 'update time']),
       dateOnly: pickCol(headerMap, ['date', 'tanggal']),
       paidTime: pickCol(headerMap, ['paid time', 'order paid time', 'waktu pembayaran dilakukan', 'waktu pembayaran', 'waktu dibayar']),
       rtsTime: pickCol(headerMap, ['rts time', 'waktu rts', 'waktu pengiriman diatur', 'ship time']),
-      shippedTime: pickCol(headerMap, ['shipped time', 'waktu pengiriman', 'waktu dikirim']),
-      deliveredTime: pickCol(headerMap, ['delivered time', 'waktu diterima', 'waktu pesanan selesai', 'order complete time']),
+      shippedTime: pickCol(headerMap, ['shipped time', 'waktu pengiriman', 'waktu dikirim', 'tanggal pengiriman']),
+      deliveredTime: pickCol(headerMap, ['delivered time', 'waktu diterima', 'waktu pesanan selesai', 'order complete time', 'delivereddate']),
       cancelledTime: pickCol(headerMap, ['cancelled time', 'canceled time', 'waktu pembatalan']),
-      warehouse: pickCol(headerMap, ['warehouse name', 'nama gudang', 'warehouse', 'gudang', 'lokasi gudang', 'fulfillment warehouse']),
-      trackingId: pickCol(headerMap, ['tracking id', 'tracking number', 'no. resi', 'nomor resi', 'no resi', 'resi']),
-      deliveryOption: pickCol(headerMap, ['delivery option', 'shipping option', 'opsi pengiriman', 'tipe pengiriman']),
-      shippingProvider: pickCol(headerMap, ['shipping provider name', 'jasa kirim', 'kurir']),
-      productName: pickCol(headerMap, ['product name', 'nama produk']),
-      sellerSku: pickCol(headerMap, ['seller sku', 'sku reference no.', 'parent sku reference no.', 'nomor referensi sku', 'sku induk', 'sku penjual']),
-      brandCol: pickCol(headerMap, ['brand', 'merek', 'nama brand', 'shop name', 'store name', 'nama toko', 'seller name']),
-      quantity: pickCol(headerMap, ['quantity', 'jumlah']),
+      warehouse: pickCol(headerMap, ['warehouse name', 'nama gudang', 'warehouse', 'gudang', 'lokasi gudang', 'fulfillment warehouse', 'lokasi pengambilan']),
+      warehouseAddress: pickCol(headerMap, ['alamat pengambilan']),
+      trackingId: pickCol(headerMap, ['tracking id', 'tracking number', 'no. resi', 'nomor resi', 'no resi', 'resi', 'trackingcode', 'nomor resi/awb']),
+      deliveryOption: pickCol(headerMap, ['delivery option', 'shipping option', 'opsi pengiriman', 'tipe pengiriman', 'deliverytype', 'shippingprovidertype', 'nama logistik']),
+      shippingProvider: pickCol(headerMap, ['shipping provider name', 'jasa kirim', 'kurir', 'shippingprovider', 'shippingproviderfm', 'metode pengiriman']),
+      productName: pickCol(headerMap, ['product name', 'nama produk', 'itemname']),
+      sellerSku: pickCol(headerMap, ['seller sku', 'sku reference no.', 'parent sku reference no.', 'nomor referensi sku', 'sku induk', 'sku penjual', 'sellersku', 'sku seller']),
+      brandCol: pickCol(headerMap, ['brand', 'merek', 'nama brand', 'shop name', 'store name', 'nama toko', 'seller name', 'nama seller']),
+      quantity: pickCol(headerMap, ['quantity', 'jumlah', 'total produk']),
       orderChannel: pickCol(headerMap, ['order channel', 'purchase channel', 'kanal pesanan', 'tipe pesanan']),
       tokopediaInvoice: pickCol(headerMap, ['tokopedia invoice number'])
     };
@@ -884,13 +1145,14 @@
       const rawRtsTs = cols.rtsTime >= 0 ? parseTikTokDateTime(getCellRawOrString(sheet, r, cols.rtsTime)) : null;
       let shippedTs = cols.shippedTime >= 0 ? parseTikTokDateTime(getCellRawOrString(sheet, r, cols.shippedTime)) : null;
       const deliveredTs = cols.deliveredTime >= 0 ? parseTikTokDateTime(getCellRawOrString(sheet, r, cols.deliveredTime)) : null;
-      const cancelledTs = cols.cancelledTime >= 0 ? parseTikTokDateTime(getCellRawOrString(sheet, r, cols.cancelledTime)) : null;
+      let cancelledTs = cols.cancelledTime >= 0 ? parseTikTokDateTime(getCellRawOrString(sheet, r, cols.cancelledTime)) : null;
+      const updateTs = cols.updateTime >= 0 ? parseTikTokDateTime(getCellRawOrString(sheet, r, cols.updateTime)) : null;
       const shipByTs = cols.shipByTime >= 0 ? parseTikTokDateTime(getCellRawOrString(sheet, r, cols.shipByTime)) : null;
 
-      const isToShip = isToShipStatus(orderStatus);
-      const isCancelled = isCancelledStatus(orderStatus);
-      const isUnpaid = isUnpaidStatus(orderStatus);
-      const isDispatched = !isToShip && !isCancelled && !isUnpaid && isShopeeDispatchedStatus(orderStatus);
+      const isToShip = isToShipStatus(orderStatus, platform);
+      const isCancelled = isCancelledStatus(orderStatus, platform);
+      const isUnpaid = isUnpaidStatus(orderStatus, platform);
+      const isDispatched = !isToShip && !isCancelled && !isUnpaid && isShopeeDispatchedStatus(orderStatus, platform);
 
       let rtsTs = rawRtsTs;
       if (platform === 'shopee') {
@@ -905,9 +1167,35 @@
           shippedTs = null;
           if (isUnpaid) paidTs = null;
         }
+      } else if (platform === 'blibli') {
+        if (isToShip) {
+          rtsTs = rawRtsTs;
+          shippedTs = null;
+        } else if (isDispatched) {
+          shippedTs = shippedTs || deliveredTs;
+        } else if (isCancelled || isUnpaid) {
+          rtsTs = null;
+          shippedTs = null;
+          if (isUnpaid) paidTs = null;
+        }
+      } else if (platform === 'lazada') {
+        if (isToShip) {
+          rtsTs = isLazadaRtsReadyStatus(orderStatus) ? (rawRtsTs || updateTs) : null;
+          shippedTs = null;
+        } else if (isDispatched) {
+          shippedTs = shippedTs || deliveredTs || updateTs;
+        } else if (isCancelled) {
+          rtsTs = null;
+          shippedTs = null;
+          cancelledTs = cancelledTs || updateTs;
+        } else if (isUnpaid) {
+          rtsTs = null;
+          shippedTs = null;
+          paidTs = null;
+        }
       }
 
-      for (const ts of [createdTs, paidTs, rawRtsTs, shippedTs, deliveredTs, cancelledTs]) {
+      for (const ts of [createdTs, paidTs, rawRtsTs, shippedTs, deliveredTs, cancelledTs, updateTs]) {
         if (ts && (!maxObservedTs || ts.epochMs > maxObservedTs.epochMs)) {
           maxObservedTs = ts;
         }
@@ -919,8 +1207,11 @@
         rawSubstatus ||
         (platform === 'shopee'
           ? [pickupMode, shipByTs ? `Batas: ${shipByTs.dateTimeDisplay.slice(0, 16)}` : ''].filter(Boolean).join(' · ')
-          : '');
+          : platform === 'blibli'
+            ? pickupMode
+            : '');
       const warehouseName = cols.warehouse >= 0 ? getCellString(sheet, r, cols.warehouse) : '';
+      const warehouseAddress = cols.warehouseAddress >= 0 ? getCellString(sheet, r, cols.warehouseAddress) : '';
       const trackingId = cols.trackingId >= 0 ? getCellString(sheet, r, cols.trackingId).replace(/^['"]+/, '') : '';
       const deliveryOption = cols.deliveryOption >= 0 ? getCellString(sheet, r, cols.deliveryOption) : '';
       const shippingProvider = cols.shippingProvider >= 0 ? getCellString(sheet, r, cols.shippingProvider) : '';
@@ -938,8 +1229,8 @@
       }
 
       if (!ordersMap.has(orderId)) {
-        const rtsInfo = buildOrderRtsInfo(platform, isToShip, rtsTs, trackingId, pickupMode);
-        const whInfo = classifyWarehouseInfo(warehouseName);
+        const rtsInfo = buildOrderRtsInfo(platform, isToShip, rtsTs, trackingId, pickupMode, orderStatus);
+        const whInfo = classifyWarehouseInfo(warehouseName, warehouseAddress);
         ordersMap.set(orderId, {
           orderId,
           platform,
@@ -963,7 +1254,7 @@
           trackingId: trackingId || '',
           deliveryOption: deliveryOption || '-',
           shippingProvider: shippingProvider || '',
-          deliveryCategory: classifyDeliveryType(deliveryOption, shippingProvider),
+          deliveryCategory: classifyDeliveryType(deliveryOption, shippingProvider, platform),
           orderChannel,
           skuLines: 1,
           totalQty: qtyVal,
@@ -982,11 +1273,11 @@
         existing.cancelledTs ??= cancelledTs;
         if (!existing.orderStatus && orderStatus) {
           existing.orderStatus = orderStatus;
-          existing.isToShip = isToShipStatus(orderStatus);
+          existing.isToShip = isToShipStatus(orderStatus, existing.platform);
         }
         existing.orderSubstatus ||= orderSubstatus;
         if ((!existing.warehouseName || existing.warehouseName === '-') && warehouseName) {
-          const whInfo = classifyWarehouseInfo(warehouseName);
+          const whInfo = classifyWarehouseInfo(warehouseName, warehouseAddress);
           existing.warehouseName = warehouseName;
           existing.warehouseRegion = whInfo.key;
           existing.warehouseLabel = whInfo.label;
@@ -995,8 +1286,8 @@
           existing.deliveryOption = deliveryOption;
         }
         existing.shippingProvider ||= shippingProvider;
-        existing.deliveryCategory = classifyDeliveryType(existing.deliveryOption, existing.shippingProvider);
-        const rtsInfo = buildOrderRtsInfo(existing.platform, existing.isToShip, existing.rtsTs, existing.trackingId, existing.pickupMode);
+        existing.deliveryCategory = classifyDeliveryType(existing.deliveryOption, existing.shippingProvider, existing.platform);
+        const rtsInfo = buildOrderRtsInfo(existing.platform, existing.isToShip, existing.rtsTs, existing.trackingId, existing.pickupMode, existing.orderStatus);
         existing.isRtsReady = rtsInfo.isRtsReady;
         existing.rtsDisplayLabel = rtsInfo.rtsDisplayLabel;
         if (productName && existing.products.length < 5) {
@@ -2573,7 +2864,9 @@
   function updatePageNavBadges() {
     const map = {
       tiktok: document.getElementById('navCountTiktok'),
-      shopee: document.getElementById('navCountShopee')
+      shopee: document.getElementById('navCountShopee'),
+      blibli: document.getElementById('navCountBlibli'),
+      lazada: document.getElementById('navCountLazada')
     };
     Object.entries(map).forEach(([pageId, badgeEl]) => {
       if (!badgeEl) return;
@@ -2631,7 +2924,11 @@
   }
 
   function setActivePage(pageId, { updateHash = true } = {}) {
-    const normalized = pageId === 'shopee' ? 'shopee' : pageId === 'auto-po' ? 'auto-po' : 'tiktok';
+    const normalized = pageId === 'auto-po'
+      ? 'auto-po'
+      : VALID_BACKLOG_PAGES.has(pageId)
+        ? pageId
+        : 'tiktok';
     activePage = normalized;
     if (normalized !== 'auto-po') {
       state = pagesState[normalized];
@@ -3529,7 +3826,7 @@
         const digest = crypto ? await crypto.digest('SHA-256', buf).catch(() => null) : null;
         const fileSignature = { hashed: digest !== null, bytes: new Uint8Array(digest ?? buf) };
         const parsed = parseWorkbookBuffer(buf, file.name, undefined, activePage);
-        const targetPage = parsed.platform === 'shopee' ? 'shopee' : 'tiktok';
+        const targetPage = VALID_BACKLOG_PAGES.has(parsed.platform) ? parsed.platform : 'tiktok';
         const targetState = pagesState[targetPage];
         const duplicate = targetState.files.some((entry) => {
           const existing = entry.fileSignature;
@@ -3588,7 +3885,7 @@
     });
 
     const initialHash = typeof window !== 'undefined' && window.location ? window.location.hash.replace(/^#/, '').toLowerCase() : '';
-    if (initialHash === 'shopee' || initialHash === 'tiktok' || initialHash === 'auto-po') {
+    if (VALID_BACKLOG_PAGES.has(initialHash) || initialHash === 'auto-po') {
       activePage = initialHash;
       if (initialHash !== 'auto-po') state = pagesState[initialHash];
     }
@@ -3652,7 +3949,7 @@
     if (typeof window !== 'undefined') {
       window.addEventListener('hashchange', () => {
         const nextHash = window.location.hash.replace(/^#/, '').toLowerCase();
-        if ((nextHash === 'shopee' || nextHash === 'tiktok' || nextHash === 'auto-po') && nextHash !== activePage) {
+        if ((VALID_BACKLOG_PAGES.has(nextHash) || nextHash === 'auto-po') && nextHash !== activePage) {
           setActivePage(nextHash, { updateHash: false });
         }
       });
