@@ -581,14 +581,61 @@ function cellValue(cell) {
   return value;
 }
 
+function parseMasterNumber(raw) {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  const s = text(raw).replace(/IDR|Rp\.?\s*/gi, '').replace(/\s+/g, '');
+  if (!s || s === '-') return NaN;
+  if (/^\d{1,3}(?:\.\d{3})+(?:,\d{1,6})?$/.test(s)) return Number(s.replace(/\./g, '').replace(',', '.'));
+  if (/^\d{1,3}(?:,\d{3})+(?:\.\d{1,6})?$/.test(s)) return Number(s.replace(/,/g, ''));
+  if (/^\d+,\d{1,6}$/.test(s)) return Number(s.replace(',', '.'));
+  if (/^-?\d+(?:\.\d+)?$/.test(s)) return Number(s);
+  return NaN;
+}
+
+function cleanCodeText(raw) {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return String(Math.trunc(raw));
+  return text(raw).replace(/^['"]+/, '').trim();
+}
+
+function loadViaSheetJsFallback(buffer) {
+  const XLSX = globalThis.XLSX;
+  if (!XLSX?.read) return null;
+  try {
+    const wb = XLSX.read(new Uint8Array(buffer), { type: 'array', cellDates: false });
+    const sheets = (wb.SheetNames || []).map((name) => {
+      const ws = wb.Sheets[name];
+      const rows = ws ? XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' }) : [];
+      const rowCount = rows.length;
+      const columnCount = rows.reduce((m, r) => Math.max(m, r ? r.length : 0), 0);
+      return {
+        name,
+        rowCount,
+        columnCount,
+        getCell(r, c) {
+          const v = rows[r - 1]?.[c - 1];
+          return { value: v === undefined ? null : v };
+        }
+      };
+    });
+    return { worksheets: sheets };
+  } catch {
+    return null;
+  }
+}
+
 /** Import live ECM and stock snapshots. Ambiguous barcodes remain manual candidates. */
 export async function readMasterWorkbook(buffer, namespace) {
-  const ExcelJS = excel(namespace);
-  const workbook = new ExcelJS.Workbook();
+  let workbook = null;
   try {
-    await workbook.xlsx.load(buffer);
+    const ExcelJS = excel(namespace);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer);
+    workbook = wb;
   } catch {
-    throw new Error('File master tidak dapat dibaca. Pilih file Excel .xlsx yang valid.');
+    workbook = loadViaSheetJsFallback(buffer);
+  }
+  if (!workbook) {
+    throw new Error('File master tidak dapat dibaca. Pilih file Excel (.xlsx / .xls / .csv) yang valid.');
   }
 
   const warnings = [];
@@ -597,22 +644,30 @@ export async function readMasterWorkbook(buffer, namespace) {
   const get = (sheet, row, column) => cellValue(sheet.getCell(row, column));
 
   const add = (barcode, sku, name, price, location, extra = {}) => {
-    if (![barcode, sku, name].every(value => text(value)) || typeof price !== 'number' || !Number.isFinite(price) || price < 0) {
+    const bc = cleanCodeText(barcode);
+    const skuClean = cleanCodeText(sku);
+    const nameClean = text(name);
+    if (!bc || !skuClean || !nameClean || typeof price !== 'number' || !Number.isFinite(price) || price < 0) {
       warnings.push(`${location}: master tidak lengkap atau harga tidak valid; baris dilewati.`);
       return;
     }
-    entries.push({ ...extra, barcode: text(barcode), sku: text(sku), name: text(name), price });
+    entries.push({ ...extra, barcode: bc, sku: skuClean, name: nameClean, price });
   };
 
   for (const sheet of workbook.worksheets) {
+    let matchedExplicitSheet = false;
+
     if (text(get(sheet, 5, 3)).toLowerCase() === 'barcode product' && text(get(sheet, 5, 14)).toLowerCase() === 'skubi') {
+      matchedExplicitSheet = true;
       for (let r = 6; r <= sheet.rowCount; r++) {
         if (text(get(sheet, r, 1)) && text(get(sheet, r, 3))) {
-          add(get(sheet, r, 3), get(sheet, r, 14), get(sheet, r, 15), get(sheet, r, 16), `${sheet.name} baris ${r}`);
+          add(get(sheet, r, 3), get(sheet, r, 14), get(sheet, r, 15), parseMasterNumber(get(sheet, r, 16)), `${sheet.name} baris ${r}`);
         }
       }
     }
+
     if (text(get(sheet, 1, 1)).toLowerCase() === 'barcode' && text(get(sheet, 1, 2)).toLowerCase() === 'sku bi') {
+      matchedExplicitSheet = true;
       const hdrIndex = {};
       for (let c = 1; c <= Math.min(25, sheet.columnCount); c++) {
         const h = text(get(sheet, 1, c)).toLowerCase().replace(/\s+/g, ' ');
@@ -634,29 +689,35 @@ export async function readMasterWorkbook(buffer, namespace) {
       const cRawBc = hdrIndex['alias barcode master'] || 0;
 
       for (let r = 2; r <= sheet.rowCount; r++) {
-        if (text(get(sheet, r, cBarcode)) === 'Sumber master') break;
-        const bcVal = text(get(sheet, r, cBarcode));
-        if (!bcVal) continue;
-        const rawP = get(sheet, r, cPrice);
-        const parsedP = typeof rawP === 'number'
-          ? rawP
-          : (typeof rawP === 'string' && rawP.trim() ? Number(rawP.replace(/Rp\s*/gi, '').replace(/\./g, '').replace(/,/g, '.').trim()) : NaN);
+        const bcVal = cleanCodeText(get(sheet, r, cBarcode));
+        if (!bcVal || bcVal.toLowerCase() === 'sumber master') {
+          if (bcVal.toLowerCase() === 'sumber master') break;
+          continue;
+        }
+        const parsedP = parseMasterNumber(get(sheet, r, cPrice));
+        const optNum = (colIdx) => {
+          if (!colIdx) return null;
+          const v = parseMasterNumber(get(sheet, r, colIdx));
+          return Number.isFinite(v) ? v : null;
+        };
         add(bcVal, get(sheet, r, cSku), get(sheet, r, cName), parsedP, `${sheet.name} baris ${r}`, {
-          innerMaster: cInner ? optionalNumber(get(sheet, r, cInner)) : null,
-          stockCakung: cCakung ? optionalNumber(get(sheet, r, cCakung)) : null,
-          stockUtama: cUtama ? optionalNumber(get(sheet, r, cUtama)) : null,
-          stockOm: cOm ? optionalNumber(get(sheet, r, cOm)) : null,
-          stockBundle: cBundle ? optionalNumber(get(sheet, r, cBundle)) : null,
-          stockBundle80: cBundle80 ? optionalNumber(get(sheet, r, cBundle80)) : null,
+          innerMaster: optNum(cInner),
+          stockCakung: optNum(cCakung),
+          stockUtama: optNum(cUtama),
+          stockOm: optNum(cOm),
+          stockBundle: optNum(cBundle),
+          stockBundle80: optNum(cBundle80),
           stockNote: cNote ? text(get(sheet, r, cNote)) : '',
-          ecmPrice: cEcm ? optionalNumber(get(sheet, r, cEcm)) : parsedP,
-          selectedPrice: cSelPrice ? optionalNumber(get(sheet, r, cSelPrice)) : null,
-          rawBarcode: cRawBc ? text(get(sheet, r, cRawBc)) : bcVal
+          ecmPrice: optNum(cEcm) ?? parsedP,
+          selectedPrice: optNum(cSelPrice),
+          rawBarcode: cRawBc ? cleanCodeText(get(sheet, r, cRawBc)) : bcVal
         });
       }
     }
 
-    // Format price list umum (mis. Kino: BARCODE KINO, KODE BI, NAMA BRG, PRICE PCS ex tax, ISI/CRT)
+    if (matchedExplicitSheet) continue;
+
+    // Format price list umum (mis. Kino atau template kustom dengan header Barcode, SKU/Kode BI, Nama, Harga)
     for (let headerRow = 1; headerRow <= Math.min(5, sheet.rowCount); headerRow++) {
       const colMap = {};
       for (let c = 1; c <= Math.min(30, sheet.columnCount); c++) {
@@ -665,23 +726,29 @@ export async function readMasterWorkbook(buffer, namespace) {
       }
       const barcodeCol = Object.entries(colMap).find(([, h]) => h.includes('barcode'))?.[0];
       const skuCol = Object.entries(colMap).find(([, h]) => h.includes('kode bi') || h === 'sku bi' || h === 'skubi' || h === 'sku')?.[0];
-      const nameCol = Object.entries(colMap).find(([, h]) => h.includes('nama brg') || h.includes('nama barang') || h.includes('nama bi') || h.includes('sku name'))?.[0];
+      const nameCol = Object.entries(colMap).find(([, h]) => h.includes('nama brg') || h.includes('nama barang') || h.includes('nama bi') || h.includes('nama produk') || h.includes('sku name'))?.[0];
       const priceCol = Object.entries(colMap).find(([, h]) => (h.includes('price pcs ex tax') || h.includes('price pcs') || h.includes('harga jual') || h.includes('harga bi') || h === 'price' || h === 'harga') && !h.includes('crt') && !h.includes('ctn') && !h.includes('inc tax'))?.[0];
       const innerCol = Object.entries(colMap).find(([, h]) => h.includes('isi/crt') || h.includes('isi / crt') || h.includes('inner') || h.includes('jumlpcs'))?.[0];
+      const cakungCol = Object.entries(colMap).find(([, h]) => h.includes('cakung'))?.[0];
+      const utamaCol = Object.entries(colMap).find(([, h]) => h.includes('utama'))?.[0];
+      const omCol = Object.entries(colMap).find(([, h]) => h.includes('stok base om') || h === 'om')?.[0];
 
-      if (barcodeCol && skuCol && nameCol && priceCol && Number(headerRow) !== 5 && (Number(headerRow) !== 1 || Number(barcodeCol) !== 1)) {
+      if (barcodeCol && skuCol && nameCol && priceCol && Number(headerRow) !== 5) {
         for (let r = headerRow + 1; r <= sheet.rowCount; r++) {
-          const barcode = text(get(sheet, r, Number(barcodeCol)));
-          const sku = text(get(sheet, r, Number(skuCol)));
+          const barcode = cleanCodeText(get(sheet, r, Number(barcodeCol)));
+          const sku = cleanCodeText(get(sheet, r, Number(skuCol)));
           const name = text(get(sheet, r, Number(nameCol)));
-          const priceVal = get(sheet, r, Number(priceCol));
-          const price = typeof priceVal === 'number'
-            ? priceVal
-            : (typeof priceVal === 'string' ? Number(priceVal.replace(/[^0-9.-]/g, '')) : null);
-          const innerVal = innerCol ? optionalNumber(get(sheet, r, Number(innerCol))) : null;
-          if (barcode && sku && name && typeof price === 'number' && Number.isFinite(price) && price >= 0) {
+          const price = parseMasterNumber(get(sheet, r, Number(priceCol)));
+          const innerVal = innerCol ? parseMasterNumber(get(sheet, r, Number(innerCol))) : NaN;
+          const cVal = cakungCol ? parseMasterNumber(get(sheet, r, Number(cakungCol))) : NaN;
+          const uVal = utamaCol ? parseMasterNumber(get(sheet, r, Number(utamaCol))) : NaN;
+          const oVal = omCol ? parseMasterNumber(get(sheet, r, Number(omCol))) : NaN;
+          if (barcode && sku && name && Number.isFinite(price) && price >= 0) {
             add(barcode, sku, name, price, `${sheet.name} baris ${r}`, {
-              innerMaster: innerVal && innerVal > 0 ? innerVal : null,
+              innerMaster: Number.isFinite(innerVal) && innerVal > 0 ? innerVal : null,
+              stockCakung: Number.isFinite(cVal) ? cVal : null,
+              stockUtama: Number.isFinite(uVal) ? uVal : null,
+              stockOm: Number.isFinite(oVal) ? oVal : null,
               ecmPrice: price,
               rawBarcode: barcode
             });

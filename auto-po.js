@@ -1,5 +1,5 @@
-import { parsePurchaseOrder } from './po-parser.mjs?v=20261216_0916';
-import { createMasterTemplateWorkbook, createWorkbook, readMasterWorkbook } from './po-workbook.mjs?v=20261216_0916';
+import { parsePurchaseOrder } from './po-parser.mjs?v=20261216_0948';
+import { createMasterTemplateWorkbook, createWorkbook, readMasterWorkbook } from './po-workbook.mjs?v=20261216_0948';
 
 if (typeof Uint8Array !== 'undefined' && !Uint8Array.prototype.toHex) {
   Uint8Array.prototype.toHex = function () {
@@ -628,11 +628,11 @@ async function loadMasterFile(file) {
 
 async function handleMixedFiles(files) {
   const list = Array.from(files || []);
-  const excelFiles = list.filter(f => /\.(xlsx|xls)$/i.test(f.name));
+  const excelFiles = list.filter(f => /\.(xlsx|xls|csv)$/i.test(f.name));
   const pdfFiles = list.filter(f => /\.pdf$/i.test(f.name));
 
   if (!excelFiles.length && !pdfFiles.length) {
-    notify('Format file tidak didukung. Pilih file PDF Purchase Order (.pdf) atau Master Price (.xlsx).', true);
+    notify('Format file tidak didukung. Pilih file PDF Purchase Order (.pdf) atau Master Price (.xlsx, .xls, .csv).', true);
     return;
   }
   if (excelFiles.length) await loadMasterFile(excelFiles[0]);
@@ -812,10 +812,16 @@ async function initAutoPo() {
     $('poBtnDownloadTemplate').addEventListener('click', downloadMasterTemplate);
   }
   if ($('poBtnPickMasterInline')) {
-    $('poBtnPickMasterInline').addEventListener('click', () => masterFile?.click());
+    $('poBtnPickMasterInline').addEventListener('click', e => {
+      e.stopPropagation();
+      masterFile?.click();
+    });
   }
   if (dropzone) {
-    dropzone.addEventListener('click', () => pdfMulti?.click());
+    dropzone.addEventListener('click', e => {
+      if (e.target.closest('button, input, label, select')) return;
+      pdfMulti?.click();
+    });
     dropzone.addEventListener('dragover', e => {
       e.preventDefault();
       dropzone.classList.add('drag-over');
