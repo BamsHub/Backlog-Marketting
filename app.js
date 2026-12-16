@@ -1103,16 +1103,21 @@
     return [...latestByBrand.values()].sort((a, b) => a.epochMs - b.epochMs)[0];
   }
 
-  function buildTiktokDailyBlocks(orders, nowWibMs, cutoffMs, activeWarehouses = []) {
-    const todayKey = new Date(nowWibMs).toISOString().slice(0, 10);
-    const validOrders = orders
-      .filter((order) => order.createdTs.epochMs <= nowWibMs)
-      .sort((a, b) => a.createdTs.epochMs - b.createdTs.epochMs);
+  function buildTiktokDailyBlocks(orders, refDateKey, cutoffMs, openOrdersList = [], activeWarehouses = []) {
+    const dateKey = refDateKey || getTodayWibDateKey();
+    const openOrderIdSet = new Set(openOrdersList.map((o) => o.orderId));
+    const openCounts = { INSTANT: 0, 'SAME DAY': 0, REGULER: 0 };
+    for (const o of openOrdersList) {
+      openCounts[o.deliveryCategory] = (openCounts[o.deliveryCategory] || 0) + 1;
+    }
 
-    const earliestOrderMs = validOrders.reduce(
-      (first, order) => Math.min(first, order.createdTs.epochMs),
-      Infinity
-    );
+    // Pastikan semua pesanan terbuka dari Nomer pesanan ikut terbaca di BACK LOG TIKTOK/SHOPEE
+    const mergedMap = new Map();
+    for (const o of orders) mergedMap.set(o.orderId, o);
+    for (const o of openOrdersList) mergedMap.set(o.orderId, o);
+
+    const validOrders = Array.from(mergedMap.values())
+      .sort((a, b) => a.createdTs.epochMs - b.createdTs.epochMs);
 
     const ordersByDate = new Map();
     for (const order of validOrders) {
@@ -1122,15 +1127,15 @@
     }
 
     return [0].map((offset) => {
-      const dateKey = addDays(todayKey, offset);
-      const dateShort = formatDateShortId(dateKey);
+      const blkDateKey = addDays(dateKey, offset);
+      const dateShort = formatDateShortId(blkDateKey);
       const isReminder = false;
       const groupLabel = 'Hari Ini';
       const shortGroupLabel = 'Hari Ini';
-      const dayOrders = ordersByDate.get(dateKey) ?? [];
+      const dayOrders = ordersByDate.get(blkDateKey) ?? [];
       const slots = CHECKPOINT_HOURS.map((hour) => {
-        const slotMs = checkpointEpochMs(dateKey, hour);
-        return { label: hour + ':00', slotMs, available: slotMs <= cutoffMs && earliestOrderMs <= slotMs };
+        const slotMs = checkpointEpochMs(blkDateKey, hour);
+        return { label: hour + ':00', slotMs, available: slotMs <= cutoffMs };
       });
 
       const counts = {
@@ -1139,13 +1144,12 @@
         REGULER: slots.map((slot) => slot.available ? 0 : null)
       };
       const invoiceTrackerRows = [];
-      const pendingOrders = dayOrders.filter((order) => order.isToShip && !order.shippedTs && !order.cancelledTs);
-      const pendingByType = { INSTANT: 0, 'SAME DAY': 0, REGULER: 0 };
+      const pendingOrders = openOrdersList;
+      const pendingByType = { ...openCounts };
       const pendingByWh = {};
       for (const wh of activeWarehouses) pendingByWh[wh.key] = 0;
       const pendingRts = { done: 0, pending: 0 };
       for (const pOrd of pendingOrders) {
-        pendingByType[pOrd.deliveryCategory] = (pendingByType[pOrd.deliveryCategory] || 0) + 1;
         pendingByWh[pOrd.warehouseRegion] = (pendingByWh[pOrd.warehouseRegion] || 0) + 1;
         if (pOrd.isRtsReady) pendingRts.done += 1;
         else pendingRts.pending += 1;
@@ -1158,9 +1162,10 @@
         });
 
         if (order.deliveryCategory === 'REGULER') continue;
+        const isOpenNow = openOrderIdSet.has(order.orderId);
         const wasAwaiting = awaiting.some(Boolean);
-        const shippedOnThisDay = Boolean(order.shippedTs && order.shippedTs.dateKey === dateKey);
-        if (!wasAwaiting && !(state.includeInterSlotDone && shippedOnThisDay)) continue;
+        const shippedOnThisDay = Boolean(order.shippedTs && order.shippedTs.dateKey === blkDateKey);
+        if (!isOpenNow && !wasAwaiting && !(state.includeInterSlotDone && shippedOnThisDay)) continue;
 
         const shippedAt = order.shippedTs?.epochMs ?? Infinity;
         const cancelledAt = order.cancelledTs?.epochMs ?? Infinity;
@@ -1182,35 +1187,53 @@
           return '-';
         });
 
-        if (statuses.some((status) => status && status !== '-')) {
+        const currentStatus = isOpenNow
+          ? 'on process'
+          : order.cancelledTs
+            ? 'dibatalkan'
+            : order.shippedTs
+              ? 'done'
+              : '-';
+
+        if (isOpenNow || statuses.some((status) => status && status !== '-')) {
           invoiceTrackerRows.push({
             orderId: order.orderId,
             deliveryCategory: order.deliveryCategory,
             createdDisplay: order.createdTs.dateTimeDisplay,
             shippedDisplay: order.shippedTs?.dateTimeDisplay ?? '-',
-            statuses
+            statuses,
+            currentStatus
           });
         }
       }
 
+      const slotTotals = slots.map((slot, i) =>
+        slot.available
+          ? (counts.INSTANT[i] || 0) + (counts['SAME DAY'][i] || 0) + (counts.REGULER[i] || 0)
+          : null
+      );
+
       return {
         offset,
-        dateKey,
+        dateKey: blkDateKey,
         dateShort,
-        dateFullId: formatDateFullId(dateKey),
-        dateSlash: formatDateSlash(dateKey),
+        dateFullId: formatDateFullId(blkDateKey),
+        dateSlash: formatDateSlash(blkDateKey),
         groupLabel,
         shortGroupLabel,
-        dateLabel: formatDateFullId(dateKey),
+        dateLabel: formatDateFullId(blkDateKey),
         isReminder,
         slots,
         counts,
+        slotTotals,
+        openCounts,
+        openTotal: openOrdersList.length,
         invoiceTrackerRows,
         pendingOrders,
         pendingByType,
         pendingByWh,
         pendingRts,
-        pendingCount: dayOrders.length ? pendingOrders.length : null
+        pendingCount: openOrdersList.length
       };
     });
   }
@@ -1393,9 +1416,20 @@
     );
 
     const tiktokSnapshot = getTiktokSnapshot(state.files);
-    const tiktokCutoffMs = Math.min(nowWibMs, tiktokSnapshot?.epochMs ?? -Infinity);
+    const tiktokCutoffMs = tiktokSnapshot ? tiktokSnapshot.epochMs : nowWibMs;
     const cutoffIso = tiktokSnapshot ? new Date(tiktokCutoffMs).toISOString() : '';
-    const tiktokDailyBlocks = buildTiktokDailyBlocks(activeOrdersIter, nowWibMs, tiktokCutoffMs, activeWarehouses);
+    const windowOrdersForBacklog = activeOrdersIter.filter((ord) =>
+      state.includeOlderThanH2
+        ? ord.dateKey <= refDateKey
+        : checkDateSet.has(ord.dateKey)
+    );
+    const tiktokDailyBlocks = buildTiktokDailyBlocks(
+      windowOrdersForBacklog,
+      refDateKey,
+      tiktokCutoffMs,
+      nomerPesananList,
+      activeWarehouses
+    );
 
     state.computed = {
       platform: activePage,
@@ -1705,14 +1739,15 @@
       cell.border = THIN_BORDER;
     });
 
-    const startCol = 3; // C..E
-    ws.mergeCells(topStartRow, startCol, topStartRow, startCol + 2);
+    const startCol = 3; // C..F (8:00, 11:00, 16:00, Saat Ekspor)
+    const exportCol = startCol + todayBlock.slots.length; // F (6)
+    ws.mergeCells(topStartRow, startCol, topStartRow, exportCol);
     const dCell = ws.getCell(topStartRow, startCol);
     dCell.value = todayBlock.dateLabel;
     dCell.font = { name: 'Arial', size: 10, bold: true };
     dCell.fill = fillSolid('FFD9EAD3');
     dCell.alignment = { horizontal: 'center', vertical: 'middle' };
-    for (let c = startCol; c <= startCol + 2; c++) {
+    for (let c = startCol; c <= exportCol; c++) {
       ws.getCell(topStartRow, c).border = THIN_BORDER;
     }
 
@@ -1734,18 +1769,51 @@
       });
     });
 
+    // Kolom Saat Ekspor: 100% sinkron dengan data di Sheet Nomer pesanan
+    const expHdr = ws.getCell(topStartRow + 1, exportCol);
+    expHdr.value = 'Saat Ekspor';
+    expHdr.font = { name: 'Arial', size: 10, bold: true };
+    expHdr.fill = fillSolid('FFFFF2CC');
+    expHdr.alignment = { horizontal: 'center', vertical: 'middle' };
+    expHdr.border = THIN_BORDER;
+
+    types.forEach((tp, tIdx) => {
+      const vCell = ws.getCell(topStartRow + 2 + tIdx, exportCol);
+      vCell.value = todayBlock.openCounts[tp] || 0;
+      vCell.font = { name: 'Arial', size: 10, bold: true };
+      vCell.fill = fillSolid('FFFFF9E6');
+      vCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      vCell.border = THIN_BORDER;
+    });
+
     const pendingRow = topStartRow + 5;
-    ws.getCell(`B${pendingRow}`).value = 'Sisa saat ekspor';
+    ws.getCell(`B${pendingRow}`).value = 'Total';
     ws.getCell(`B${pendingRow}`).font = { name: 'Arial', size: 10, bold: true };
+    ws.getCell(`B${pendingRow}`).fill = fillSolid('FFEFEFEF');
     ws.getCell(`B${pendingRow}`).border = THIN_BORDER;
-    ws.mergeCells(pendingRow, startCol, pendingRow, startCol + 2);
-    const pendingCell = ws.getCell(pendingRow, startCol);
-    pendingCell.value = openOrders.length;
+
+    todayBlock.slots.forEach((slot, sIdx) => {
+      const col = startCol + sIdx;
+      const colLtr = colIndexToLetter(col);
+      const cell = ws.getCell(pendingRow, col);
+      if (slot.available) {
+        cell.value = { formula: `SUM(${colLtr}${topStartRow + 2}:${colLtr}${topStartRow + 4})`, result: todayBlock.slotTotals[sIdx] };
+      } else {
+        cell.value = null;
+      }
+      cell.font = { name: 'Arial', size: 10, bold: true };
+      cell.fill = fillSolid('FFEFEFEF');
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      cell.border = THIN_BORDER;
+    });
+
+    const expColLtr = colIndexToLetter(exportCol);
+    const pendingCell = ws.getCell(pendingRow, exportCol);
+    pendingCell.value = { formula: `SUM(${expColLtr}${topStartRow + 2}:${expColLtr}${topStartRow + 4})`, result: openOrders.length };
     pendingCell.font = { name: 'Arial', size: 10, bold: true };
+    pendingCell.fill = fillSolid('FFE2EFDA');
     pendingCell.alignment = { horizontal: 'center', vertical: 'middle' };
-    for (let c = startCol; c <= startCol + 2; c++) {
-      ws.getCell(pendingRow, c).border = THIN_BORDER;
-    }
+    pendingCell.border = THIN_BORDER;
 
     const writeDetailRow = (r, values, { header = false, invoice = false } = {}) => {
       values.forEach((value, index) => {
@@ -1775,14 +1843,14 @@
     ];
 
     let row = pendingRow + 2;
-    const slotLabels = todayBlock.slots.map((slot) => slot.label);
+    const slotLabels = [...todayBlock.slots.map((slot) => slot.label), 'Saat Ekspor'];
     for (const type of types.slice(0, 2)) {
-      writeSectionLabel(row++, 5, type, typeFill[type]);
-      writeDetailRow(row++, ['Invoice', ...slotLabels], { header: true });
       const trackerRows = todayBlock.invoiceTrackerRows.filter((tracker) => tracker.deliveryCategory === type);
-      if (trackerRows.length === 0) writeSectionLabel(row++, 5, 'Tidak ada invoice yang tercatat.');
+      writeSectionLabel(row++, exportCol, `${type} (${trackerRows.length})`, typeFill[type]);
+      writeDetailRow(row++, ['Invoice', ...slotLabels], { header: true });
+      if (trackerRows.length === 0) writeSectionLabel(row++, exportCol, 'Tidak ada invoice yang tercatat.');
       for (const tracker of trackerRows) {
-        writeDetailRow(row++, [String(tracker.orderId), ...tracker.statuses], { invoice: true });
+        writeDetailRow(row++, [String(tracker.orderId), ...tracker.statuses, tracker.currentStatus], { invoice: true });
       }
       row++;
     }
@@ -2217,22 +2285,28 @@
     const data = computeBacklogData();
     if (!data) return;
     const blk = data.tiktokDailyBlocks[0];
-    const rDate = ['TYPE PENGIRIMAN', blk.dateLabel, '', ''];
+    const rDate = ['TYPE PENGIRIMAN', blk.dateLabel, '', '', ''];
     const rHour = [''];
     const rInst = ['INSTANT'];
     const rSame = ['SAME DAY'];
     const rReg = ['REGULER'];
-    const rPending = ['Sisa saat ekspor', data.nomerPesananList.length, '', ''];
+    const rTotal = ['Total'];
 
     blk.slots.forEach((s, idx) => {
       rHour.push(s.label);
       rInst.push(blk.counts.INSTANT[idx]);
       rSame.push(blk.counts['SAME DAY'][idx]);
       rReg.push(blk.counts.REGULER[idx]);
+      rTotal.push(blk.slotTotals[idx]);
     });
+    rHour.push('Saat Ekspor');
+    rInst.push(blk.openCounts.INSTANT);
+    rSame.push(blk.openCounts['SAME DAY']);
+    rReg.push(blk.openCounts.REGULER);
+    rTotal.push(data.nomerPesananList.length);
 
     const cfg = getPageConfig(data.platform);
-    copyTsvToClipboard([rDate, rHour, rInst, rSame, rReg, rPending], `Tabel ${cfg.backlogSheetName}`);
+    copyTsvToClipboard([rDate, rHour, rInst, rSame, rReg, rTotal], `Tabel ${cfg.backlogSheetName}`);
   }
 
   // ==================== UI RENDERING ====================
@@ -2768,39 +2842,51 @@
     const typeHeadingClass = { INSTANT: 'hdr-cyan', 'SAME DAY': 'hdr-yellow', REGULER: 'hdr-gray' };
     const slotHeaders = block.slots
       .map((slot) => `<th class="text-center hdr-gray">${escapeHtml(slot.label)}</th>`)
-      .join('');
+      .join('') + '<th class="text-center hdr-yellow">Saat Ekspor</th>';
     const countCells = (type) => block.slots.map((slot, index) => {
       const count = slot.available ? block.counts[type][index] : null;
       return `<td class="text-center ${slot.available ? '' : 'cell-future'}">${count ?? ''}</td>`;
-    }).join('');
+    }).join('') + `<td class="text-center font-bold">${block.openCounts[type] || 0}</td>`;
+
+    const totalSlotCells = block.slots.map((slot, index) => {
+      const sumVal = slot.available ? block.slotTotals[index] : null;
+      return `<td class="text-center font-bold ${slot.available ? '' : 'cell-future'}">${sumVal ?? ''}</td>`;
+    }).join('') + `<td class="text-center font-bold cell-grand-total">${openOrders.length}</td>`;
 
     const topBodyRows = types
       .map((type) => `<tr><td class="font-bold">${type}</td>${countCells(type)}</tr>`)
       .join('');
 
+    const statusClassMap = {
+      'on process': 'status-onprocess',
+      done: 'status-done',
+      dibatalkan: 'hdr-yellow'
+    };
+
     const invoiceSections = types.slice(0, 2).map((type) => {
-      const rows = block.invoiceTrackerRows.filter((tracker) => tracker.deliveryCategory === type).map((tracker) => {
+      const trackers = block.invoiceTrackerRows.filter((tracker) => tracker.deliveryCategory === type);
+      const rows = trackers.map((tracker) => {
         const statusCells = block.slots.map((slot, index) => {
           const status = slot.available ? tracker.statuses[index] : null;
-          const statusClass = {
-            'on process': 'status-onprocess',
-            done: 'status-done',
-            dibatalkan: 'hdr-yellow'
-          }[status] || 'text-muted';
+          const statusClass = statusClassMap[status] || 'text-muted';
           return `<td class="text-center ${statusClass}">${escapeHtml(status ?? '')}</td>`;
         }).join('');
+        const curStatus = tracker.currentStatus || '-';
+        const curClass = statusClassMap[curStatus] || 'text-muted';
         return `
           <tr>
             <td class="mono" title="Dibuat ${escapeHtml(tracker.createdDisplay)} · Dikirim ${escapeHtml(tracker.shippedDisplay)}">
               ${escapeHtml(tracker.orderId)}
             </td>
             ${statusCells}
+            <td class="text-center ${curClass}">${escapeHtml(curStatus)}</td>
           </tr>`;
       }).join('');
       return `
         <div class="sheet-box">
           <div class="sheet-box-title ${typeHeadingClass[type]}">
-            <span>${type} (${escapeHtml(block.dateShort)})</span>
+            <span>${type} (${trackers.length})</span>
+            <small>${escapeHtml(block.dateShort)}</small>
           </div>
           <div class="table-scroll">
             <table class="excel-table compact">
@@ -2810,7 +2896,7 @@
                   ${slotHeaders}
                 </tr>
               </thead>
-              <tbody>${rows || '<tr><td colspan="4" class="empty-cell">Tidak ada invoice yang tercatat.</td></tr>'}</tbody>
+              <tbody>${rows || `<tr><td colspan="${block.slots.length + 2}" class="empty-cell">Tidak ada invoice yang tercatat.</td></tr>`}</tbody>
             </table>
           </div>
         </div>`;
@@ -2858,15 +2944,15 @@
             <thead>
               <tr>
                 <th rowspan="2" class="hdr-green" style="min-width:165px">TYPE PENGIRIMAN</th>
-                <th colspan="${block.slots.length}" class="text-center hdr-green">${escapeHtml(block.dateLabel)}</th>
+                <th colspan="${block.slots.length + 1}" class="text-center hdr-green">${escapeHtml(block.dateLabel)}</th>
               </tr>
               <tr>${slotHeaders}</tr>
             </thead>
             <tbody>
               ${topBodyRows}
               <tr class="sum-row">
-                <th scope="row">Sisa saat ekspor</th>
-                <td colspan="${block.slots.length}" class="text-center font-bold">${openOrders.length}</td>
+                <th scope="row">Total</th>
+                ${totalSlotCells}
               </tr>
             </tbody>
           </table>
