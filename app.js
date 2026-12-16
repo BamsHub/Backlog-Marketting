@@ -6,7 +6,7 @@
  * - Menghasilkan:
  *   1. Sheet "Nomer pesanan" (semua pesanan terbuka + Instant, Same Day, Reguler & Status RTS)
  *   2. Sheet "BACK LOG TIKTOK" / "BACK LOG SHOPEE" (jam 8:00, 11:00, 16:00 dan riwayat invoice)
- *   3. Sheet "Backlog" (Rekap JKT, SBY, Jogja & Makassar per brand dan tanggal H-2, H-1, H + Grand Total)
+ *   3. Sheet "Backlog" (Rekap dinamis semua gudang per brand dan tanggal H-2, H-1, H + Grand Total)
  */
 
 (function () {
@@ -148,7 +148,7 @@
       step2Title: 'Cek backlog dan reminder',
       step2Desc: 'Backlog TikTok mengikuti tanggal WIB. Jam cek 08:00, 11:00, dan 16:00 terisi otomatis saat data tersedia.',
       step3Title: 'Unduh rekap Excel',
-      step3Desc: 'Daftar Instant, Same Day, Reguler & RTS, BACK LOG TIKTOK, dan rekap gudang tersedia di satu file.',
+      step3Desc: 'Daftar Instant, Same Day, Reguler & RTS, BACK LOG TIKTOK, dan rekap semua gudang tersedia di satu file.',
       refDateNote: 'Dipakai di Nomer pesanan dan Rekap. Backlog TikTok memakai tanggal WIB.',
       opt2SheetLabel: '2 sheet · Pesanan dan TikTok',
       backlogTabLabel: 'Backlog TikTok',
@@ -173,7 +173,7 @@
       step2Title: 'Cek backlog Shopee & status RTS',
       step2Desc: 'Memisahkan pesanan Perlu Dikirim (H-2, H-1, Hari Ini), status RTS / Resi terbit, dan batas kirim secara otomatis.',
       step3Title: 'Unduh rekap Excel Shopee',
-      step3Desc: 'Daftar Instant, Same Day, Reguler & RTS, BACK LOG SHOPEE, dan rekap gudang JKT, SBY, Jogja & Makassar tersedia di satu file.',
+      step3Desc: 'Daftar Instant, Same Day, Reguler & RTS, BACK LOG SHOPEE, dan rekap semua gudang tersedia di satu file.',
       refDateNote: 'Dipakai di Nomer pesanan dan Rekap. Backlog Shopee memakai tanggal WIB.',
       opt2SheetLabel: '2 sheet · Pesanan dan Shopee',
       backlogTabLabel: 'Backlog Shopee',
@@ -371,23 +371,28 @@
     return cleaned;
   }
 
-  function detectBrandFromFilename(filename) {
+  function detectKnownBrandFromFilename(filename) {
     const base = String(filename || '').replace(/\.[^.]+$/, '');
+    const spaced = base.replace(/[._\-]+/g, ' ');
     for (const rule of KNOWN_BRAND_RULES) {
-      if (rule.filenameRe && rule.filenameRe.test(base)) {
+      if (rule.filenameRe && (rule.filenameRe.test(base) || rule.filenameRe.test(spaced))) {
         return rule.name;
       }
     }
-    // Jika nama file bukan nama generik export Seller Center, ambil nama brand kustom dari nama file
+    return '';
+  }
+
+  function detectCustomBrandFromFilename(filename) {
+    const base = String(filename || '').replace(/\.[^.]+$/, '');
+    // Pisahkan pemisah . _ - terlebih dahulu agar kata generik export Seller Center terhapus bersih
     const stripped = base
-      .replace(/\./g, ' ')
       .replace(/\b\d{4}[\-_]\d{2}[\-_]\d{2}(?:[\-_\s]+\d{2}[_\-:]\d{2}(?:[_\-:]\d{2})?)?\b/g, ' ')
       .replace(/\b\d{8}(?:[\s_\-]+\d{8})?\b/g, ' ')
-      .replace(/\bpart[\s_\-]*\d+(?:[\s_\-]*of[\s_\-]*\d+)?\b/gi, ' ')
-      .replace(/\b\d{1,2}[\s\-_]*(?:jan(?:uari)?|feb(?:ruari)?|mar(?:et)?|apr(?:il)?|mei|jun(?:i)?|jul(?:i)?|agu(?:stus)?|sep(?:tember)?|okt(?:ober)?|nov(?:ember)?|des(?:ember)?)[\s\-_]*(?:\d{2,4})?\b/gi, ' ')
-      .replace(/\b(?:all\s*orders?|orders?\s*all|semua\s*pesanan|to\s*ship|toship|perlu\s*dikirim|orderskulist|backlog|marketplace|tiktok|tokopedia|shopee|shop|export|orders?|all|pesanan|data|rekap|copy|final|revisi|raw|template|synthetic|test|part|of|unpaid|shipping|completed|cancelled|canceled|return|refund)\b/gi, ' ')
+      .replace(/[._\-\/]+/g, ' ')
+      .replace(/\bpart\s*\d+(?:\s*of\s*\d+)?\b/gi, ' ')
+      .replace(/\b\d{1,2}\s*(?:jan(?:uari)?|feb(?:ruari)?|mar(?:et)?|apr(?:il)?|mei|jun(?:i)?|jul(?:i)?|agu(?:stus)?|sep(?:tember)?|okt(?:ober)?|nov(?:ember)?|des(?:ember)?)\s*(?:\d{2,4})?\b/gi, ' ')
+      .replace(/\b(?:all\s*orders?|orders?\s*all|semua\s*pesanan|to\s*ship|toship|perlu\s*dikirim|untuk\s*dikirim|siap\s*dikirim|sedang\s*dikemas|belum\s*bayar|orderskulist|backlog|marketplace|tiktok|tokopedia|shopee|shop|export|orders?|all|pesanan|untuk|dikirim|perlu|siap|belum|sedang|selesai|batal|creation|created|paid|date|time|tanggal|waktu|data|rekap|report|list|detail|summary|copy|final|revisi|raw|template|synthetic|test|part|of|unpaid|shipped|shipping|completed|cancelled|canceled|return|refund)\b/gi, ' ')
       .replace(/\(\s*\d+\s*\)/g, ' ')
-      .replace(/[_\-]+/g, ' ')
       .replace(/\b\d+\b/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
@@ -463,8 +468,9 @@
 
   function detectBrandForFile(filename, productSamples, explicitBrands) {
     return (
-      detectBrandFromFilename(filename) ||
+      detectKnownBrandFromFilename(filename) ||
       detectBrandFromProducts(productSamples, explicitBrands) ||
+      detectCustomBrandFromFilename(filename) ||
       DEFAULT_BRAND_NAME
     );
   }
@@ -492,6 +498,7 @@
       s === 'menunggu pengiriman' ||
       s === 'menunggu pickup' ||
       s === 'menunggu penjemputan' ||
+      s === 'menunggu pengambilan' ||
       s === 'siap dikirim' ||
       s === 'awaiting shipment' ||
       s === 'awaiting collection'
@@ -544,48 +551,124 @@
     };
   }
 
-  const WAREHOUSE_REGIONS = [
-    { key: 'JKT', label: 'JKT' },
-    { key: 'SBY', label: 'SBY' },
-    { key: 'JOGJA', label: 'Jogja' },
-    { key: 'MAKASSAR', label: 'Makassar' }
+  const BASELINE_WAREHOUSE_KEYS = ['JKT', 'SBY', 'JOGJA', 'MAKASSAR'];
+  const KNOWN_WAREHOUSE_RULES = [
+    { key: 'JKT', label: 'JKT', test: (w) => /\b(?:cakung|jakarta|jkt|marunda|sunter|pulogadung|cilincing|jabodetabek|warehouse1|default|utama)\b/.test(w) || w.includes('cakung') || w.includes('jakarta') },
+    { key: 'MALANG', label: 'Malang', test: (w) => w.includes('malang') || /(?:^|[\s_\-\/()])mlg(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'SBY', label: 'SBY', test: (w) => w.includes('surabaya') || w.includes('sby') || w.includes('sier') || w.includes('rungkut') || w.includes('sidoarjo') || w.includes('gresik') || w.includes('jatim') || w.includes('jawa timur') },
+    { key: 'JOGJA', label: 'Jogja', test: (w) => w.includes('jogja') || w.includes('yogya') || w.includes('sleman') || w.includes('bantul') || /(?:^|[\s_\-\/()])(?:jog|yog|ygy|diy)(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'MAKASSAR', label: 'Makassar', test: (w) => w.includes('makassar') || w.includes('makasar') || w.includes('ujung pandang') || w.includes('sulsel') || w.includes('sulawesi selatan') || /(?:^|[\s_\-\/()])(?:mks|upg)(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'MEDAN', label: 'Medan', test: (w) => w.includes('medan') || w.includes('deli serdang') || w.includes('sumut') || w.includes('sumatera utara') || /(?:^|[\s_\-\/()])mdn(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'SEMARANG', label: 'Semarang', test: (w) => w.includes('semarang') || w.includes('jateng') || w.includes('jawa tengah') || /(?:^|[\s_\-\/()])smg(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'BANDUNG', label: 'Bandung', test: (w) => w.includes('bandung') || w.includes('cimahi') || w.includes('jabar') || w.includes('jawa barat') || /(?:^|[\s_\-\/()])bdg(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'BALI', label: 'Bali', test: (w) => w.includes('denpasar') || w.includes('badung') || /(?:^|[\s_\-\/()])(?:bali|dps)(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'PALEMBANG', label: 'Palembang', test: (w) => w.includes('palembang') || w.includes('sumsel') || w.includes('sumatera selatan') || /(?:^|[\s_\-\/()])plg(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'BALIKPAPAN', label: 'Balikpapan', test: (w) => w.includes('balikpapan') || /(?:^|[\s_\-\/()])bpn(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'BANJARMASIN', label: 'Banjarmasin', test: (w) => w.includes('banjarmasin') || /(?:^|[\s_\-\/()])bjm(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'PEKANBARU', label: 'Pekanbaru', test: (w) => w.includes('pekanbaru') || /(?:^|[\s_\-\/()])(?:pku|riau)(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'SOLO', label: 'Solo', test: (w) => w.includes('surakarta') || /(?:^|[\s_\-\/()])(?:solo|soc)(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'SAMARINDA', label: 'Samarinda', test: (w) => w.includes('samarinda') || /(?:^|[\s_\-\/()])smd(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'PONTIANAK', label: 'Pontianak', test: (w) => w.includes('pontianak') || /(?:^|[\s_\-\/()])pnk(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'MANADO', label: 'Manado', test: (w) => w.includes('manado') || /(?:^|[\s_\-\/()])mdc(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'LAMPUNG', label: 'Lampung', test: (w) => w.includes('lampung') || /(?:^|[\s_\-\/()])tkg(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'PADANG', label: 'Padang', test: (w) => w.includes('padang') || /(?:^|[\s_\-\/()])pdg(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'BATAM', label: 'Batam', test: (w) => w.includes('batam') || /(?:^|[\s_\-\/()])bth(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'CIREBON', label: 'Cirebon', test: (w) => w.includes('cirebon') || /(?:^|[\s_\-\/()])crb(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'BEKASI', label: 'Bekasi', test: (w) => w.includes('bekasi') || /(?:^|[\s_\-\/()])bks(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'TANGERANG', label: 'Tangerang', test: (w) => w.includes('tangerang') || /(?:^|[\s_\-\/()])tng(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'BOGOR', label: 'Bogor', test: (w) => w.includes('bogor') || /(?:^|[\s_\-\/()])bgr(?:$|[\s_\-\/()])/.test(w) },
+    { key: 'DEPOK', label: 'Depok', test: (w) => w.includes('depok') || /(?:^|[\s_\-\/()])dpk(?:$|[\s_\-\/()])/.test(w) }
   ];
+  const WAREHOUSE_PRIORITY = new Map([
+    ...KNOWN_WAREHOUSE_RULES.map((r, i) => [r.key, i + 10]),
+    ['JKT', 0],
+    ['SBY', 1],
+    ['JOGJA', 2],
+    ['MAKASSAR', 3],
+    ['MEDAN', 4],
+    ['MALANG', 5]
+  ]);
+  const KNOWN_WAREHOUSE_BY_KEY = new Map(KNOWN_WAREHOUSE_RULES.map((r) => [r.key, { key: r.key, label: r.label }]));
+
+  function formatWarehouseDynamicLabel(rawName) {
+    const original = String(rawName || '').replace(/\s+/g, ' ').trim();
+    const withoutTags = original
+      .replace(/\(\s*(?:temp|temporary|main|primary|default|active|sementara)\s*\)/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const stripped = withoutTags
+      .replace(/^(?:(?:orbiz|borwita|pt|cv)\s+)?(?:wh|warehouse|gudang|gdg|hub|dc|depo|cabang)[\s\-:_]+/i, '')
+      .replace(/^(?:wh|warehouse|gudang|gdg)[\s\-:_]+/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const candidate = stripped && /[a-zA-Z]/.test(stripped) ? stripped : (withoutTags || original);
+    return candidate
+      .split(' ')
+      .filter(Boolean)
+      .map((word) => {
+        if (/^[A-Z0-9]{2,4}$/.test(word)) return word;
+        return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+      })
+      .join(' ');
+  }
+
+  function classifyWarehouseInfo(whName) {
+    const raw = String(whName || '').replace(/\s+/g, ' ').trim();
+    if (!raw || raw === '-') return { key: 'JKT', label: 'JKT' };
+    const w = raw.toLowerCase();
+    // Cek kota satelit / daerah spesifik dulu sebelum fallback JKT, kecuali Jakarta/Cakung sendiri
+    const orderToCheck = [
+      ...KNOWN_WAREHOUSE_RULES.filter((r) => r.key !== 'JKT'),
+      KNOWN_WAREHOUSE_RULES[0]
+    ];
+    for (const rule of orderToCheck) {
+      if (rule.test(w)) {
+        return { key: rule.key, label: rule.label };
+      }
+    }
+    const label = formatWarehouseDynamicLabel(raw);
+    const key = label.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'LAINNYA';
+    return { key, label: label || 'Lainnya' };
+  }
 
   function classifyWarehouse(whName) {
-    const w = String(whName || '').trim().toLowerCase();
-    if (!w) return 'JKT';
-    if (
-      w.includes('jogja') ||
-      w.includes('yogya') ||
-      w.includes('sleman') ||
-      w.includes('bantul') ||
-      /(?:^|[\s_\-\/()])(?:jog|yog|ygy|diy)(?:$|[\s_\-\/()])/.test(w)
-    ) {
-      return 'JOGJA';
+    return classifyWarehouseInfo(whName).key;
+  }
+
+  function buildActiveWarehouses(ordersList) {
+    const byKey = new Map();
+    for (const key of BASELINE_WAREHOUSE_KEYS) {
+      const base = KNOWN_WAREHOUSE_BY_KEY.get(key);
+      if (base) byKey.set(key, base);
     }
-    if (
-      w.includes('makassar') ||
-      w.includes('makasar') ||
-      w.includes('ujung pandang') ||
-      w.includes('sulsel') ||
-      w.includes('sulawesi selatan') ||
-      /(?:^|[\s_\-\/()])(?:mks|upg)(?:$|[\s_\-\/()])/.test(w)
-    ) {
-      return 'MAKASSAR';
+    for (const ord of ordersList) {
+      const key = ord.warehouseRegion || 'JKT';
+      if (!byKey.has(key)) {
+        const known = KNOWN_WAREHOUSE_BY_KEY.get(key);
+        byKey.set(key, known || { key, label: ord.warehouseLabel || key });
+      }
     }
-    if (
-      w.includes('surabaya') ||
-      w.includes('sby') ||
-      w.includes('sier') ||
-      w.includes('rungkut') ||
-      w.includes('sidoarjo') ||
-      w.includes('gresik') ||
-      w.includes('jatim') ||
-      w.includes('jawa timur')
-    ) {
-      return 'SBY';
+    return Array.from(byKey.values()).sort((a, b) => {
+      const pa = WAREHOUSE_PRIORITY.has(a.key) ? WAREHOUSE_PRIORITY.get(a.key) : 1000;
+      const pb = WAREHOUSE_PRIORITY.has(b.key) ? WAREHOUSE_PRIORITY.get(b.key) : 1000;
+      if (pa !== pb) return pa - pb;
+      return a.label.localeCompare(b.label, 'id');
+    });
+  }
+
+  function whBadgeClass(regionKey) {
+    return 'wh-' + String(regionKey || 'jkt').toLowerCase().replace(/[^a-z0-9_-]/g, '-');
+  }
+
+  function colIndexToLetter(colIdx) {
+    let n = colIdx;
+    let out = '';
+    while (n > 0) {
+      const rem = (n - 1) % 26;
+      out = String.fromCharCode(65 + rem) + out;
+      n = Math.floor((n - 1) / 26);
     }
-    return 'JKT';
+    return out;
   }
 
   function classifyDeliveryType(deliveryOption, shippingProvider) {
@@ -593,7 +676,7 @@
       const label = normalizeHeader(source);
       if (/same[\s_-]*day|\bhari yang sama\b/.test(label)) return 'SAME DAY';
       if (label.includes('instan')) return 'INSTANT';
-      if (/\b(?:regular|reguler|standard|standar|economy|ekonomi)\b/.test(label)) return 'REGULER';
+      if (/\b(?:regular|reguler|standard|standar|economy|ekonomi|hemat|kargo|cargo|besok sampai|next[\s_-]*day)\b/.test(label)) return 'REGULER';
     }
     return 'REGULER';
   }
@@ -648,6 +731,7 @@
         }
         const hasOrderId =
           headerMap['order id'] !== undefined ||
+          headerMap['id pesanan'] !== undefined ||
           headerMap['order sn'] !== undefined ||
           headerMap['no. pesanan'] !== undefined ||
           headerMap['nomor pesanan'] !== undefined ||
@@ -736,7 +820,7 @@
     const { sheet, range, headerRow, headerMap, sheetName, platform } = target;
 
     const cols = {
-      orderId: pickCol(headerMap, ['order id', 'order sn', 'no. pesanan', 'nomor pesanan', 'no pesanan', 'invoice']),
+      orderId: pickCol(headerMap, ['order id', 'id pesanan', 'order sn', 'no. pesanan', 'nomor pesanan', 'no pesanan', 'invoice']),
       orderStatus: pickCol(headerMap, ['order status', 'status pesanan']),
       orderSubstatus: pickCol(headerMap, ['order substatus', 'substatus pesanan']),
       pickupMode: pickCol(headerMap, ['antar ke counter/ pick-up', 'antar ke counter/pick-up', 'shipment method']),
@@ -748,7 +832,7 @@
       shippedTime: pickCol(headerMap, ['shipped time', 'waktu pengiriman', 'waktu dikirim']),
       deliveredTime: pickCol(headerMap, ['delivered time', 'waktu diterima', 'waktu pesanan selesai', 'order complete time']),
       cancelledTime: pickCol(headerMap, ['cancelled time', 'canceled time', 'waktu pembatalan']),
-      warehouse: pickCol(headerMap, ['warehouse name', 'nama gudang', 'warehouse']),
+      warehouse: pickCol(headerMap, ['warehouse name', 'nama gudang', 'warehouse', 'gudang', 'lokasi gudang', 'fulfillment warehouse']),
       trackingId: pickCol(headerMap, ['tracking id', 'tracking number', 'no. resi', 'nomor resi', 'no resi', 'resi']),
       deliveryOption: pickCol(headerMap, ['delivery option', 'shipping option', 'opsi pengiriman', 'tipe pengiriman']),
       shippingProvider: pickCol(headerMap, ['shipping provider name', 'jasa kirim', 'kurir']),
@@ -756,7 +840,7 @@
       sellerSku: pickCol(headerMap, ['seller sku', 'sku reference no.', 'parent sku reference no.', 'nomor referensi sku', 'sku induk', 'sku penjual']),
       brandCol: pickCol(headerMap, ['brand', 'merek', 'nama brand', 'shop name', 'store name', 'nama toko', 'seller name']),
       quantity: pickCol(headerMap, ['quantity', 'jumlah']),
-      orderChannel: pickCol(headerMap, ['order channel', 'kanal pesanan', 'tipe pesanan']),
+      orderChannel: pickCol(headerMap, ['order channel', 'purchase channel', 'kanal pesanan', 'tipe pesanan']),
       tokopediaInvoice: pickCol(headerMap, ['tokopedia invoice number'])
     };
 
@@ -851,6 +935,7 @@
 
       if (!ordersMap.has(orderId)) {
         const rtsInfo = buildOrderRtsInfo(platform, isToShip, rtsTs, trackingId, pickupMode);
+        const whInfo = classifyWarehouseInfo(warehouseName);
         ordersMap.set(orderId, {
           orderId,
           platform,
@@ -869,7 +954,8 @@
           shippedTs,
           cancelledTs,
           warehouseName: warehouseName || '-',
-          warehouseRegion: classifyWarehouse(warehouseName),
+          warehouseRegion: whInfo.key,
+          warehouseLabel: whInfo.label,
           trackingId: trackingId || '',
           deliveryOption: deliveryOption || '-',
           shippingProvider: shippingProvider || '',
@@ -896,8 +982,10 @@
         }
         existing.orderSubstatus ||= orderSubstatus;
         if ((!existing.warehouseName || existing.warehouseName === '-') && warehouseName) {
+          const whInfo = classifyWarehouseInfo(warehouseName);
           existing.warehouseName = warehouseName;
-          existing.warehouseRegion = classifyWarehouse(warehouseName);
+          existing.warehouseRegion = whInfo.key;
+          existing.warehouseLabel = whInfo.label;
         }
         if (existing.deliveryOption === '-' && deliveryOption && deliveryOption !== '-') {
           existing.deliveryOption = deliveryOption;
@@ -982,7 +1070,8 @@
    * Evaluasi apakah order sedang berstatus "To ship" (backlog) pada suatu titik waktu T (epochMs)
    */
   function wasOrderBacklogAtTime(ord, slotEpochMs) {
-    const entryTs = ord.paidTs || ord.rtsTs || ((ord.isToShip || ord.shippedTs) ? ord.createdTs : null);
+    // Untuk pesanan COD (Bayar di tempat) tanpa Paid Time, waktu masuk antrean gudang adalah Created Time
+    const entryTs = ord.paidTs || ((ord.isToShip || ord.shippedTs || ord.rtsTs) ? ord.createdTs : null);
     if (!entryTs) return false;
     if (entryTs.epochMs > slotEpochMs) return false;
 
@@ -1013,7 +1102,7 @@
     return [...latestByBrand.values()].sort((a, b) => a.epochMs - b.epochMs)[0];
   }
 
-  function buildTiktokDailyBlocks(orders, nowWibMs, cutoffMs) {
+  function buildTiktokDailyBlocks(orders, nowWibMs, cutoffMs, activeWarehouses = []) {
     const todayKey = new Date(nowWibMs).toISOString().slice(0, 10);
     const validOrders = orders
       .filter((order) => order.createdTs.epochMs <= nowWibMs)
@@ -1051,7 +1140,8 @@
       const invoiceTrackerRows = [];
       const pendingOrders = dayOrders.filter((order) => order.isToShip && !order.shippedTs && !order.cancelledTs);
       const pendingByType = { INSTANT: 0, 'SAME DAY': 0, REGULER: 0 };
-      const pendingByWh = { JKT: 0, SBY: 0, JOGJA: 0, MAKASSAR: 0 };
+      const pendingByWh = {};
+      for (const wh of activeWarehouses) pendingByWh[wh.key] = 0;
       const pendingRts = { done: 0, pending: 0 };
       for (const pOrd of pendingOrders) {
         pendingByType[pOrd.deliveryCategory] = (pendingByType[pOrd.deliveryCategory] || 0) + 1;
@@ -1222,7 +1312,15 @@
     const todayWibSlash = formatDateSlash(todayWibKey);
     const isRefToday = refDateKey === todayWibKey;
 
-    // ==================== REKAP JKT / SBY / JOGJA / MAKASSAR PER TANGGAL (H-2, H-1, H) ====================
+    // ==================== REKAP DINAMIS SEMUA GUDANG PER TANGGAL (H-2, H-1, H) ====================
+    const activeWarehouses = buildActiveWarehouses(Array.from(allOrders.values()));
+
+    function makeEmptyWhMap() {
+      const m = {};
+      for (const wh of activeWarehouses) m[wh.key] = 0;
+      return m;
+    }
+
     function buildBrandSummary(ordersList) {
       const rows = checkDates.map((dk, idx) => ({
         dateKey: dk,
@@ -1232,10 +1330,7 @@
             : idx === 1 ? 'Backlog (H-1)'
               : isRefToday ? 'Pesanan Hari Ini (H)' : 'Pesanan Hari Acuan (H)',
         isBacklog: idx < 2,
-        JKT: 0,
-        SBY: 0,
-        JOGJA: 0,
-        MAKASSAR: 0,
+        byWh: makeEmptyWhMap(),
         INSTANT: 0,
         'SAME DAY': 0,
         REGULER: 0,
@@ -1249,7 +1344,8 @@
         if (!ord.isToShip) continue;
         const idx = idxByDate.get(ord.dateKey);
         if (idx === undefined) continue;
-        rows[idx][ord.warehouseRegion] += 1;
+        const whKey = ord.warehouseRegion || 'JKT';
+        rows[idx].byWh[whKey] = (rows[idx].byWh[whKey] || 0) + 1;
         rows[idx][ord.deliveryCategory] += 1;
         if (ord.isRtsReady) rows[idx].rtsDone += 1;
         else rows[idx].rtsPending += 1;
@@ -1258,10 +1354,9 @@
 
       const sumRows = (subset) => subset.reduce(
         (acc, r) => {
-          acc.JKT += r.JKT;
-          acc.SBY += r.SBY;
-          acc.JOGJA += r.JOGJA;
-          acc.MAKASSAR += r.MAKASSAR;
+          for (const wh of activeWarehouses) {
+            acc.byWh[wh.key] = (acc.byWh[wh.key] || 0) + (r.byWh[wh.key] || 0);
+          }
           acc.INSTANT += r.INSTANT;
           acc['SAME DAY'] += r['SAME DAY'];
           acc.REGULER += r.REGULER;
@@ -1270,7 +1365,7 @@
           acc.total += r.total;
           return acc;
         },
-        { JKT: 0, SBY: 0, JOGJA: 0, MAKASSAR: 0, INSTANT: 0, 'SAME DAY': 0, REGULER: 0, rtsDone: 0, rtsPending: 0, total: 0 }
+        { byWh: makeEmptyWhMap(), INSTANT: 0, 'SAME DAY': 0, REGULER: 0, rtsDone: 0, rtsPending: 0, total: 0 }
       );
 
       const totals = sumRows(rows);
@@ -1297,7 +1392,7 @@
     const tiktokSnapshot = getTiktokSnapshot(state.files);
     const tiktokCutoffMs = Math.min(nowWibMs, tiktokSnapshot?.epochMs ?? -Infinity);
     const cutoffIso = tiktokSnapshot ? new Date(tiktokCutoffMs).toISOString() : '';
-    const tiktokDailyBlocks = buildTiktokDailyBlocks(activeOrdersIter, nowWibMs, tiktokCutoffMs);
+    const tiktokDailyBlocks = buildTiktokDailyBlocks(activeOrdersIter, nowWibMs, tiktokCutoffMs, activeWarehouses);
 
     state.computed = {
       platform: activePage,
@@ -1312,9 +1407,10 @@
       periodLabel: `${formatDateSlash(checkDates[0])} s/d ${formatDateSlash(checkDates[2])} (H-2 s/d H)`,
       latestExportLabel: latestExportTs ? latestExportTs.dateTimeDisplay : '-',
       activeBrandLabel,
+      activeWarehouses,
       warehouseSummaryLabel: warehouseNames.length > 0
-        ? (warehouseNames.length <= 4 ? warehouseNames.join(' · ') : `${warehouseNames.slice(0, 4).join(' · ')} (+${warehouseNames.length - 4})`)
-        : 'Gudang JKT, SBY, Jogja & Makassar',
+        ? (warehouseNames.length <= 5 ? warehouseNames.join(' · ') : `${warehouseNames.slice(0, 5).join(' · ')} (+${warehouseNames.length - 5})`)
+        : 'Semua gudang terdeteksi otomatis',
       totalUniqueAllStatuses: activeOrdersIter.length,
       nomerPesananList,
       ordersByType,
@@ -1765,17 +1861,43 @@
     const blocks = data.brandSummaries.length > 0
       ? data.brandSummaries
       : [{ brand: data.activeBrandLabel, ...data.activeSummary }];
+    const warehouses = (data.activeWarehouses && data.activeWarehouses.length > 0)
+      ? data.activeWarehouses
+      : BASELINE_WAREHOUSE_KEYS.map((k) => KNOWN_WAREHOUSE_BY_KEY.get(k));
+
+    const whStartIdx = 4; // D
+    const whEndIdx = whStartIdx + warehouses.length - 1;
+    const instIdx = whEndIdx + 1;
+    const sdIdx = whEndIdx + 2;
+    const regIdx = whEndIdx + 3;
+    const rtsDoneIdx = whEndIdx + 4;
+    const rtsPendIdx = whEndIdx + 5;
+    const totalIdx = whEndIdx + 6;
+
+    const whStartCol = colIndexToLetter(whStartIdx);
+    const whEndCol = colIndexToLetter(whEndIdx);
+    const instCol = colIndexToLetter(instIdx);
+    const sdCol = colIndexToLetter(sdIdx);
+    const regCol = colIndexToLetter(regIdx);
+    const rtsDoneCol = colIndexToLetter(rtsDoneIdx);
+    const rtsPendCol = colIndexToLetter(rtsPendIdx);
+    const totalCol = colIndexToLetter(totalIdx);
+
+    const numericColLetters = [];
+    for (let ci = whStartIdx; ci <= totalIdx; ci++) {
+      numericColLetters.push(colIndexToLetter(ci));
+    }
 
     const writeInfoBanner = (row, text, fill, opts = {}) => {
-      ws.mergeCells(`B${row}:M${row}`);
-      const cell = ws.getCell(`B${row}`);
+      ws.mergeCells(row, 2, row, totalIdx);
+      const cell = ws.getCell(row, 2);
       cell.value = text;
       cell.font = { name: 'Calibri', size: opts.size || 10, bold: Boolean(opts.bold), italic: Boolean(opts.italic) };
       cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
-      ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M'].forEach((col) => {
-        ws.getCell(`${col}${row}`).border = THIN_BORDER;
-        if (fill) ws.getCell(`${col}${row}`).fill = fillSolid(fill);
-      });
+      for (let ci = 2; ci <= totalIdx; ci++) {
+        ws.getCell(row, ci).border = THIN_BORDER;
+        if (fill) ws.getCell(row, ci).fill = fillSolid(fill);
+      }
     };
 
     let nextRow = 2;
@@ -1790,37 +1912,41 @@
       const todayR = endR + 2;
       const sumR = endR + 3;
 
-      const styleMergedHeader = (range, startAddr, text, fill, cols) => {
-        ws.mergeCells(range);
-        const c = ws.getCell(startAddr);
+      const styleMergedHeader = (r1, c1, r2, c2, text, fill) => {
+        ws.mergeCells(r1, c1, r2, c2);
+        const c = ws.getCell(r1, c1);
         c.value = text;
         c.font = { name: 'Calibri', size: 11, bold: true };
         c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-        cols.forEach((addr) => {
-          ws.getCell(addr).fill = fillSolid(fill);
-          ws.getCell(addr).border = THIN_BORDER;
-        });
+        for (let r = r1; r <= r2; r++) {
+          for (let ci = c1; ci <= c2; ci++) {
+            ws.getCell(r, ci).fill = fillSolid(fill);
+            ws.getCell(r, ci).border = THIN_BORDER;
+          }
+        }
       };
 
-      styleMergedHeader(`B${topRow}:G${topRow}`, `B${topRow}`, brand, 'FFFFF2CC', [`B${topRow}`, `C${topRow}`, `D${topRow}`, `E${topRow}`, `F${topRow}`, `G${topRow}`]);
-      styleMergedHeader(`H${topRow}:J${topRow}`, `H${topRow}`, 'Rincian Tipe Pengiriman', 'FFD0E0E3', [`H${topRow}`, `I${topRow}`, `J${topRow}`]);
-      styleMergedHeader(`K${topRow}:L${topRow}`, `K${topRow}`, 'Status RTS', 'FFE2EFDA', [`K${topRow}`, `L${topRow}`]);
-      styleMergedHeader(`M${topRow}:M${hdrRow}`, `M${topRow}`, 'Grand Total', 'FFFFF2CC', [`M${topRow}`, `M${hdrRow}`]);
+      styleMergedHeader(topRow, 2, topRow, whEndIdx, brand, 'FFFFF2CC');
+      styleMergedHeader(topRow, instIdx, topRow, regIdx, 'Rincian Tipe Pengiriman', 'FFD0E0E3');
+      styleMergedHeader(topRow, rtsDoneIdx, topRow, rtsPendIdx, 'Status RTS', 'FFE2EFDA');
+      styleMergedHeader(topRow, totalIdx, hdrRow, totalIdx, 'Grand Total', 'FFFFF2CC');
 
-      [
-        { col: 'B', text: 'Date', fill: 'FFD9EAD3' },
-        { col: 'C', text: 'Keterangan', fill: 'FFD9EAD3' },
-        { col: 'D', text: cfg.warehouseColLabel(brand, 'JKT'), fill: 'FFD9EAD3' },
-        { col: 'E', text: cfg.warehouseColLabel(brand, 'SBY'), fill: 'FFD9EAD3' },
-        { col: 'F', text: cfg.warehouseColLabel(brand, 'Jogja'), fill: 'FFD9EAD3' },
-        { col: 'G', text: cfg.warehouseColLabel(brand, 'Makassar'), fill: 'FFD9EAD3' },
-        { col: 'H', text: 'Instant', fill: 'FFD0E0E3' },
-        { col: 'I', text: 'Same Day', fill: 'FFFFF2CC' },
-        { col: 'J', text: 'Reguler', fill: 'FFEFEFEF' },
-        { col: 'K', text: 'Sudah RTS', fill: 'FFE2EFDA' },
-        { col: 'L', text: 'Belum RTS', fill: 'FFFFF2CC' }
-      ].forEach((h) => {
-        const c = ws.getCell(`${h.col}${hdrRow}`);
+      const subHeaders = [
+        { colIdx: 2, text: 'Date', fill: 'FFD9EAD3' },
+        { colIdx: 3, text: 'Keterangan', fill: 'FFD9EAD3' },
+        ...warehouses.map((wh, i) => ({
+          colIdx: whStartIdx + i,
+          text: cfg.warehouseColLabel(brand, wh.label),
+          fill: 'FFD9EAD3'
+        })),
+        { colIdx: instIdx, text: 'Instant', fill: 'FFD0E0E3' },
+        { colIdx: sdIdx, text: 'Same Day', fill: 'FFFFF2CC' },
+        { colIdx: regIdx, text: 'Reguler', fill: 'FFEFEFEF' },
+        { colIdx: rtsDoneIdx, text: 'Sudah RTS', fill: 'FFE2EFDA' },
+        { colIdx: rtsPendIdx, text: 'Belum RTS', fill: 'FFFFF2CC' }
+      ];
+      subHeaders.forEach((h) => {
+        const c = ws.getCell(hdrRow, h.colIdx);
         c.value = h.text;
         c.font = { name: 'Calibri', size: 10, bold: true };
         c.fill = fillSolid(h.fill);
@@ -1832,8 +1958,8 @@
       summary.rows.forEach((rObj, idx) => {
         const r = startR + idx;
         const rowFill = idx === 2 ? 'FFFFF9E6' : null;
-        const writeNumCell = (col, val) => {
-          const c = ws.getCell(`${col}${r}`);
+        const writeNumCell = (colIdx, val) => {
+          const c = ws.getCell(r, colIdx);
           c.value = val;
           c.numFmt = '#,##0;-#,##0;"-"';
           c.border = THIN_BORDER;
@@ -1841,31 +1967,30 @@
           if (rowFill) c.fill = fillSolid(rowFill);
         };
 
-        const cDate = ws.getCell(`B${r}`);
+        const cDate = ws.getCell(r, 2);
         cDate.value = rObj.dateSlash;
         cDate.numFmt = '@';
         cDate.border = THIN_BORDER;
         cDate.alignment = { horizontal: 'center' };
         if (rowFill) cDate.fill = fillSolid(rowFill);
 
-        const cKet = ws.getCell(`C${r}`);
+        const cKet = ws.getCell(r, 3);
         cKet.value = rObj.roleLabel;
         cKet.border = THIN_BORDER;
         cKet.alignment = { horizontal: 'left' };
         if (rowFill) cKet.fill = fillSolid(rowFill);
 
-        writeNumCell('D', rObj.JKT);
-        writeNumCell('E', rObj.SBY);
-        writeNumCell('F', rObj.JOGJA);
-        writeNumCell('G', rObj.MAKASSAR);
-        writeNumCell('H', rObj.INSTANT);
-        writeNumCell('I', rObj['SAME DAY']);
-        writeNumCell('J', rObj.REGULER);
-        writeNumCell('K', rObj.rtsDone);
-        writeNumCell('L', rObj.rtsPending);
+        warehouses.forEach((wh, i) => {
+          writeNumCell(whStartIdx + i, rObj.byWh[wh.key] || 0);
+        });
+        writeNumCell(instIdx, rObj.INSTANT);
+        writeNumCell(sdIdx, rObj['SAME DAY']);
+        writeNumCell(regIdx, rObj.REGULER);
+        writeNumCell(rtsDoneIdx, rObj.rtsDone);
+        writeNumCell(rtsPendIdx, rObj.rtsPending);
 
-        const cTot = ws.getCell(`M${r}`);
-        cTot.value = { formula: `SUM(D${r}:G${r})`, result: rObj.total };
+        const cTot = ws.getCell(r, totalIdx);
+        cTot.value = { formula: `SUM(${whStartCol}${r}:${whEndCol}${r})`, result: rObj.total };
         cTot.numFmt = '#,##0';
         cTot.font = { bold: true };
         cTot.border = THIN_BORDER;
@@ -1874,27 +1999,26 @@
       });
 
       const writeSummaryRow = (r, label, note, formulasAndResults, fill, highlightTotalFill) => {
-        const cLabel = ws.getCell(`B${r}`);
+        const cLabel = ws.getCell(r, 2);
         cLabel.value = label;
         cLabel.font = { bold: true };
         cLabel.border = THIN_BORDER;
         if (fill) cLabel.fill = fillSolid(fill);
 
-        const cNote = ws.getCell(`C${r}`);
+        const cNote = ws.getCell(r, 3);
         cNote.value = note;
         cNote.font = { italic: true, size: 10 };
         cNote.border = THIN_BORDER;
         if (fill) cNote.fill = fillSolid(fill);
 
-        const cols = ['D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M'];
-        cols.forEach((col, i) => {
+        numericColLetters.forEach((col, i) => {
           const cell = ws.getCell(`${col}${r}`);
           cell.value = formulasAndResults[i];
           cell.numFmt = '#,##0';
           cell.font = { bold: true };
           cell.border = THIN_BORDER;
           cell.alignment = { horizontal: 'center' };
-          if (col === 'M' && highlightTotalFill) cell.fill = fillSolid(highlightTotalFill);
+          if (col === totalCol && highlightTotalFill) cell.fill = fillSolid(highlightTotalFill);
           else if (fill) cell.fill = fillSolid(fill);
         });
       };
@@ -1904,22 +2028,25 @@
       const tot = summary.totals;
       const blEndR = startR + 1;
 
+      const buildMetricResults = (obj) => [
+        ...warehouses.map((wh) => obj.byWh[wh.key] || 0),
+        obj.INSTANT,
+        obj['SAME DAY'],
+        obj.REGULER,
+        obj.rtsDone,
+        obj.rtsPending,
+        obj.total
+      ];
+
+      const blVals = buildMetricResults(bl);
+      const curVals = buildMetricResults(cur);
+      const totVals = buildMetricResults(tot);
+
       writeSummaryRow(
         backlogR,
         'Subtotal Backlog',
         `H-2 & H-1 (${summary.rows[0].dateSlash} – ${summary.rows[1].dateSlash})`,
-        [
-          { formula: `SUM(D${startR}:D${blEndR})`, result: bl.JKT },
-          { formula: `SUM(E${startR}:E${blEndR})`, result: bl.SBY },
-          { formula: `SUM(F${startR}:F${blEndR})`, result: bl.JOGJA },
-          { formula: `SUM(G${startR}:G${blEndR})`, result: bl.MAKASSAR },
-          { formula: `SUM(H${startR}:H${blEndR})`, result: bl.INSTANT },
-          { formula: `SUM(I${startR}:I${blEndR})`, result: bl['SAME DAY'] },
-          { formula: `SUM(J${startR}:J${blEndR})`, result: bl.REGULER },
-          { formula: `SUM(K${startR}:K${blEndR})`, result: bl.rtsDone },
-          { formula: `SUM(L${startR}:L${blEndR})`, result: bl.rtsPending },
-          { formula: `SUM(M${startR}:M${blEndR})`, result: bl.total }
-        ],
+        numericColLetters.map((col, i) => ({ formula: `SUM(${col}${startR}:${col}${blEndR})`, result: blVals[i] })),
         'FFF4F6F2',
         null
       );
@@ -1928,18 +2055,7 @@
         todayR,
         data.isRefToday ? 'Pesanan Hari Ini' : 'Pesanan Hari Acuan',
         `Tanggal H (${cur.dateSlash})`,
-        [
-          { formula: `D${endR}`, result: cur.JKT },
-          { formula: `E${endR}`, result: cur.SBY },
-          { formula: `F${endR}`, result: cur.JOGJA },
-          { formula: `G${endR}`, result: cur.MAKASSAR },
-          { formula: `H${endR}`, result: cur.INSTANT },
-          { formula: `I${endR}`, result: cur['SAME DAY'] },
-          { formula: `J${endR}`, result: cur.REGULER },
-          { formula: `K${endR}`, result: cur.rtsDone },
-          { formula: `L${endR}`, result: cur.rtsPending },
-          { formula: `M${endR}`, result: cur.total }
-        ],
+        numericColLetters.map((col, i) => ({ formula: `${col}${endR}`, result: curVals[i] })),
         'FFFFF9E6',
         null
       );
@@ -1948,18 +2064,7 @@
         sumR,
         'Jumlah',
         `Grand Total H-2 s/d H (${data.periodLabel})`,
-        [
-          { formula: `SUM(D${startR}:D${endR})`, result: tot.JKT },
-          { formula: `SUM(E${startR}:E${endR})`, result: tot.SBY },
-          { formula: `SUM(F${startR}:F${endR})`, result: tot.JOGJA },
-          { formula: `SUM(G${startR}:G${endR})`, result: tot.MAKASSAR },
-          { formula: `SUM(H${startR}:H${endR})`, result: tot.INSTANT },
-          { formula: `SUM(I${startR}:I${endR})`, result: tot['SAME DAY'] },
-          { formula: `SUM(J${startR}:J${endR})`, result: tot.REGULER },
-          { formula: `SUM(K${startR}:K${endR})`, result: tot.rtsDone },
-          { formula: `SUM(L${startR}:L${endR})`, result: tot.rtsPending },
-          { formula: `SUM(M${startR}:M${endR})`, result: tot.total }
-        ],
+        numericColLetters.map((col, i) => ({ formula: `SUM(${col}${startR}:${col}${endR})`, result: totVals[i] })),
         'FFEFEFEF',
         'FFF4CCCC'
       );
@@ -1980,16 +2085,13 @@
       { width: 4 },  // A
       { width: 18 }, // B Date / Label
       { width: 28 }, // C Keterangan
-      { width: 24 }, // D JKT
-      { width: 24 }, // E SBY
-      { width: 24 }, // F Jogja
-      { width: 26 }, // G Makassar
-      { width: 12 }, // H Instant
-      { width: 12 }, // I Same Day
-      { width: 12 }, // J Reguler
-      { width: 13 }, // K Sudah RTS
-      { width: 13 }, // L Belum RTS
-      { width: 15 }  // M Grand Total
+      ...warehouses.map((wh) => ({ width: Math.max(22, Math.min(28, 18 + wh.label.length)) })),
+      { width: 12 }, // Instant
+      { width: 12 }, // Same Day
+      { width: 12 }, // Reguler
+      { width: 13 }, // Sudah RTS
+      { width: 13 }, // Belum RTS
+      { width: 15 }  // Grand Total
     ];
   }
 
@@ -2400,18 +2502,25 @@
 
     // Summary KPI Cards
     const sum = data.activeSummary;
+    const warehouses = data.activeWarehouses || [];
     document.getElementById('kpiPeriod').textContent = data.periodLabel;
     document.getElementById('kpiExportTime').textContent = `Update terakhir file: ${data.latestExportLabel}`;
     document.getElementById('kpiTotalBacklog').textContent = data.nomerPesananList.length;
-    document.getElementById('kpiDateBreakdown').textContent = sum.rows
-      .map((r) => `${formatDateShortId(r.dateKey)}: ${r.total}`)
-      .join(' · ');
-    document.getElementById('kpiJktCount').textContent = sum.totals.JKT;
-    document.getElementById('kpiSbyCount').textContent = sum.totals.SBY;
-    const kpiJogjaEl = document.getElementById('kpiJogjaCount');
-    if (kpiJogjaEl) kpiJogjaEl.textContent = sum.totals.JOGJA;
-    const kpiMakassarEl = document.getElementById('kpiMakassarCount');
-    if (kpiMakassarEl) kpiMakassarEl.textContent = sum.totals.MAKASSAR;
+    const dateParts = sum.rows.map((r) => `${formatDateShortId(r.dateKey)}: ${r.total}`);
+    if (state.includeOlderThanH2 && data.toShipOlderThanH2.length > 0) {
+      dateParts.push(`<${formatDateShortId(data.checkDates[0])}: ${data.toShipOlderThanH2.length}`);
+    }
+    document.getElementById('kpiDateBreakdown').textContent = dateParts.join(' · ');
+    const whCountsEl = document.getElementById('kpiWarehouseCounts');
+    if (whCountsEl) {
+      whCountsEl.classList.toggle('is-compact', warehouses.length > 4);
+      whCountsEl.innerHTML = warehouses
+        .map((wh) => {
+          const count = sum.totals.byWh[wh.key] || 0;
+          return `<span class="kpi-wh-item">${escapeHtml(wh.label)}: <strong>${count}</strong></span>`;
+        })
+        .join('');
+    }
     const whSubEl = document.getElementById('kpiWarehouseSub');
     if (whSubEl) whSubEl.textContent = data.warehouseSummaryLabel;
     document.getElementById('kpiPriorityCount').textContent =
@@ -2494,6 +2603,7 @@
       o.trackingId.toLowerCase().includes(q) ||
       o.warehouseName.toLowerCase().includes(q) ||
       o.warehouseRegion.toLowerCase().includes(q) ||
+      (o.warehouseLabel || '').toLowerCase().includes(q) ||
       o.deliveryCategory.toLowerCase().includes(q) ||
       (o.isRtsReady ? 'sudah rts' : 'belum rts').includes(q) ||
       (o.rtsDisplayLabel || '').toLowerCase().includes(q) ||
@@ -2514,7 +2624,7 @@
             <td class="col-num">${i + 1}</td>
             <td class="mono">${escapeHtml(o.orderId)}</td>
             <td class="mono">${escapeHtml(o.trackingId || '-')}</td>
-            <td><span class="wh-badge wh-${o.warehouseRegion.toLowerCase()}">${escapeHtml(o.warehouseName)}</span></td>
+            <td><span class="wh-badge ${whBadgeClass(o.warehouseRegion)}">${escapeHtml(o.warehouseName)}</span></td>
             <td class="text-center">${renderTypeBadge(o.deliveryCategory)}</td>
             <td class="text-center">${escapeHtml(o.dateSlash)}</td>
             <td class="mono text-center">${escapeHtml(o.rtsDisplayLabel || o.rtsTs?.dateTimeDisplay || 'Belum RTS')}</td>
@@ -2734,7 +2844,7 @@
           <tr>
             <td class="mono text-center">${escapeHtml(order.dateSlash)}</td>
             <td class="mono">${escapeHtml(order.orderId)}</td>
-            <td><span class="wh-badge wh-${order.warehouseRegion.toLowerCase()}">${escapeHtml(order.warehouseName)}</span></td>
+            <td><span class="wh-badge ${whBadgeClass(order.warehouseRegion)}">${escapeHtml(order.warehouseName)}</span></td>
             <td class="text-center">${renderTypeBadge(order.deliveryCategory)}</td>
             <td class="mono text-center">${escapeHtml(order.rtsDisplayLabel || order.rtsTs?.dateTimeDisplay || 'Belum RTS')}</td>
             <td class="text-center">${renderRtsStatusBadge(order)}</td>
@@ -2825,6 +2935,9 @@
     const blocks = data.brandSummaries.length > 0
       ? data.brandSummaries
       : [{ brand: data.activeBrandLabel, ...data.activeSummary }];
+    const warehouses = (data.activeWarehouses && data.activeWarehouses.length > 0)
+      ? data.activeWarehouses
+      : BASELINE_WAREHOUSE_KEYS.map((k) => KNOWN_WAREHOUSE_BY_KEY.get(k));
 
     const blocksHtml = blocks
       .map((summary) => {
@@ -2832,16 +2945,23 @@
         const bl = summary.backlogTotals;
         const cur = summary.currentDayRow;
         const tot = summary.totals;
+        const whHeadersHtml = warehouses
+          .map((wh) => `<th class="hdr-green text-center wh-col-hdr">${escapeHtml(cfg.warehouseColLabel(brand, wh.label))}</th>`)
+          .join('');
+        const renderWhCells = (whMap, { dashZero = false, bold = false } = {}) =>
+          warehouses
+            .map((wh) => {
+              const v = whMap[wh.key] || 0;
+              return `<td class="text-center${bold ? ' font-bold' : ''}">${dashZero && v === 0 ? '-' : v}</td>`;
+            })
+            .join('');
         const rowsHtml = summary.rows
           .map(
             (r) => `
         <tr>
           <td class="text-center mono">${escapeHtml(r.dateSlash)}</td>
           <td>${escapeHtml(r.roleLabel)}</td>
-          <td class="text-center">${r.JKT === 0 ? '-' : r.JKT}</td>
-          <td class="text-center">${r.SBY === 0 ? '-' : r.SBY}</td>
-          <td class="text-center">${r.JOGJA === 0 ? '-' : r.JOGJA}</td>
-          <td class="text-center">${r.MAKASSAR === 0 ? '-' : r.MAKASSAR}</td>
+          ${renderWhCells(r.byWh, { dashZero: true })}
           <td class="text-center">${r.INSTANT === 0 ? '-' : r.INSTANT}</td>
           <td class="text-center">${r['SAME DAY'] === 0 ? '-' : r['SAME DAY']}</td>
           <td class="text-center">${r.REGULER === 0 ? '-' : r.REGULER}</td>
@@ -2862,7 +2982,7 @@
           <table class="excel-table">
             <thead>
               <tr>
-                <th colspan="6" class="hdr-yellow text-center">${escapeHtml(brand)}</th>
+                <th colspan="${2 + warehouses.length}" class="hdr-yellow text-center">${escapeHtml(brand)}</th>
                 <th colspan="3" class="hdr-cyan text-center">Rincian Tipe Pengiriman</th>
                 <th colspan="2" class="hdr-green text-center">Status RTS</th>
                 <th rowspan="2" class="hdr-yellow text-center">Grand Total</th>
@@ -2870,10 +2990,7 @@
               <tr>
                 <th class="hdr-green text-center">Date</th>
                 <th class="hdr-green text-center">Keterangan</th>
-                <th class="hdr-green text-center">${escapeHtml(cfg.warehouseColLabel(brand, 'JKT'))}</th>
-                <th class="hdr-green text-center">${escapeHtml(cfg.warehouseColLabel(brand, 'SBY'))}</th>
-                <th class="hdr-green text-center">${escapeHtml(cfg.warehouseColLabel(brand, 'Jogja'))}</th>
-                <th class="hdr-green text-center">${escapeHtml(cfg.warehouseColLabel(brand, 'Makassar'))}</th>
+                ${whHeadersHtml}
                 <th class="hdr-cyan text-center">Instant</th>
                 <th class="hdr-yellow text-center">Same Day</th>
                 <th class="hdr-gray text-center">Reguler</th>
@@ -2886,10 +3003,7 @@
               <tr class="subtotal-row">
                 <td class="text-center">Subtotal Backlog</td>
                 <td>H-2 &amp; H-1 (${escapeHtml(summary.rows[0].dateSlash)} – ${escapeHtml(summary.rows[1].dateSlash)})</td>
-                <td class="text-center">${bl.JKT}</td>
-                <td class="text-center">${bl.SBY}</td>
-                <td class="text-center">${bl.JOGJA}</td>
-                <td class="text-center">${bl.MAKASSAR}</td>
+                ${renderWhCells(bl.byWh)}
                 <td class="text-center">${bl.INSTANT}</td>
                 <td class="text-center">${bl['SAME DAY']}</td>
                 <td class="text-center">${bl.REGULER}</td>
@@ -2900,10 +3014,7 @@
               <tr class="subtotal-row">
                 <td class="text-center">${data.isRefToday ? 'Pesanan Hari Ini' : 'Pesanan Hari Acuan'}</td>
                 <td>Tanggal H (${escapeHtml(cur.dateSlash)})</td>
-                <td class="text-center">${cur.JKT}</td>
-                <td class="text-center">${cur.SBY}</td>
-                <td class="text-center">${cur.JOGJA}</td>
-                <td class="text-center">${cur.MAKASSAR}</td>
+                ${renderWhCells(cur.byWh)}
                 <td class="text-center">${cur.INSTANT}</td>
                 <td class="text-center">${cur['SAME DAY']}</td>
                 <td class="text-center">${cur.REGULER}</td>
@@ -2914,10 +3025,7 @@
               <tr class="sum-row">
                 <td class="text-center font-bold">Jumlah</td>
                 <td class="font-bold">Grand Total H-2 s/d H</td>
-                <td class="text-center font-bold">${tot.JKT}</td>
-                <td class="text-center font-bold">${tot.SBY}</td>
-                <td class="text-center font-bold">${tot.JOGJA}</td>
-                <td class="text-center font-bold">${tot.MAKASSAR}</td>
+                ${renderWhCells(tot.byWh, { bold: true })}
                 <td class="text-center font-bold">${tot.INSTANT}</td>
                 <td class="text-center font-bold">${tot['SAME DAY']}</td>
                 <td class="text-center font-bold">${tot.REGULER}</td>
