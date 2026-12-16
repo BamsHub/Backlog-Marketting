@@ -2,11 +2,11 @@
  * Aplikasi Pemroses Backlog Order Marketplace Multi-Channel & Multi-Brand
  * - Halaman 1: TikTok & Tokopedia (template raw OrderSKUList)
  * - Halaman 2: Shopee (template raw Order.all / sheet orders)
- * - Mengecek otomatis 2 hari ke belakang s/d tanggal acuan (H-2, H-1, H)
+ * - Mengecek otomatis 7 hari ke belakang s/d tanggal acuan (H-7 s/d H)
  * - Menghasilkan:
  *   1. Sheet "Nomer pesanan" (semua pesanan terbuka + Instant, Same Day, Reguler & Status RTS)
  *   2. Sheet "BACK LOG TIKTOK" / "BACK LOG SHOPEE" (jam 8:00, 11:00, 16:00 dan riwayat invoice)
- *   3. Sheet "Backlog" (Rekap dinamis semua gudang per brand dan tanggal H-2, H-1, H + Grand Total)
+ *   3. Sheet "Backlog" (Rekap dinamis semua gudang per brand dan tanggal H-7 s/d H + Grand Total)
  */
 
 (function () {
@@ -21,6 +21,7 @@
     'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
   ];
 
+  const BACKLOG_DAYS_BACK = 7; // H-7 s/d H-1 = Backlog, H = Pesanan Hari Ini / Acuan
   const CHECKPOINT_HOURS = [8, 11, 16]; // 08:00, 11:00, 16:00 sesuai GSheet BACK LOG TIKTOK
   const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
   const TIKTOK_TOMORROW_REMINDER = 'Besok, cek ulang pesanan hari ini jika masih belum dikirim.';
@@ -139,17 +140,17 @@
       navLabel: 'TikTok & Tokopedia',
       channelLabel: 'TikTok Shop & Tokopedia · Template OrderSKUList',
       heroTitleHtml: 'Rekap pesanan<br class="intro-break" /> TikTok &amp; Tokopedia',
-      heroSubtitle: 'Upload file raw OrderSKUList dari TikTok Seller Center, cek prioritas Instant dan Same Day, lalu unduh rekap Excel.',
+      heroSubtitle: '',
       dropTitle: 'Tarik file pesanan TikTok ke sini',
-      dropSubtitle: 'Template raw TikTok Seller Center · Sheet OrderSKUList (.xlsx, .xls, atau .csv).',
-      guideHeading: 'Cara pakai — Template TikTok & Tokopedia',
-      step1Title: 'Ambil file pesanan',
-      step1DescHtml: 'Ekspor <em>All Orders</em> atau <em>To Ship</em> (sheet <code>OrderSKUList</code>) dari TikTok Seller Center.',
-      step2Title: 'Cek backlog dan reminder',
-      step2Desc: 'Backlog TikTok mengikuti tanggal WIB. Jam cek 08:00, 11:00, dan 16:00 terisi otomatis saat data tersedia.',
-      step3Title: 'Unduh rekap Excel',
-      step3Desc: 'Daftar Instant, Same Day, Reguler & RTS, BACK LOG TIKTOK, dan rekap semua gudang tersedia di satu file.',
-      refDateNote: 'Dipakai di Nomer pesanan dan Rekap. Backlog TikTok memakai tanggal WIB.',
+      dropSubtitle: 'OrderSKUList (.xlsx, .xls, .csv)',
+      guideHeading: '',
+      step1Title: '',
+      step1DescHtml: '',
+      step2Title: '',
+      step2Desc: '',
+      step3Title: '',
+      step3Desc: '',
+      refDateNote: '',
       opt2SheetLabel: '2 sheet · Pesanan dan TikTok',
       backlogTabLabel: 'Backlog TikTok',
       backlogSheetName: 'BACK LOG TIKTOK',
@@ -164,17 +165,17 @@
       navLabel: 'Shopee',
       channelLabel: 'Shopee Seller Center · Template Order.all (orders)',
       heroTitleHtml: 'Rekap pesanan<br class="intro-break" /> Shopee untuk gudang',
-      heroSubtitle: 'Upload file raw Order.all (.xlsx) dari Shopee Seller Center, cek pesanan Perlu Dikirim (Instant, Same Day, Reguler), lalu unduh rekap Excel.',
+      heroSubtitle: '',
       dropTitle: 'Tarik file pesanan Shopee ke sini',
-      dropSubtitle: 'Template raw Shopee Seller Center · Order.all / Sheet orders (.xlsx, .xls, atau .csv).',
-      guideHeading: 'Cara pakai — Template Shopee (Order.all)',
-      step1Title: 'Ambil file Order.all Shopee',
-      step1DescHtml: 'Ekspor pesanan (<code>Order.all.*.xlsx</code>, sheet <code>orders</code>) dari Shopee Seller Center.',
-      step2Title: 'Cek backlog Shopee & status RTS',
-      step2Desc: 'Memisahkan pesanan Perlu Dikirim (H-2, H-1, Hari Ini), status RTS / Resi terbit, dan batas kirim secara otomatis.',
-      step3Title: 'Unduh rekap Excel Shopee',
-      step3Desc: 'Daftar Instant, Same Day, Reguler & RTS, BACK LOG SHOPEE, dan rekap semua gudang tersedia di satu file.',
-      refDateNote: 'Dipakai di Nomer pesanan dan Rekap. Backlog Shopee memakai tanggal WIB.',
+      dropSubtitle: 'Order.all / Sheet orders (.xlsx, .xls, .csv)',
+      guideHeading: '',
+      step1Title: '',
+      step1DescHtml: '',
+      step2Title: '',
+      step2Desc: '',
+      step3Title: '',
+      step3Desc: '',
+      refDateNote: '',
       opt2SheetLabel: '2 sheet · Pesanan dan Shopee',
       backlogTabLabel: 'Backlog Shopee',
       backlogSheetName: 'BACK LOG SHOPEE',
@@ -1251,12 +1252,11 @@
     }
     const refDateKey = state.refDateKey || maxOrderDateKey;
 
-    // 2 Hari ke Belakang + Hari Acuan: [H-2, H-1, H]
-    const checkDates = [
-      addDays(refDateKey, -2), // H-2
-      addDays(refDateKey, -1), // H-1
-      refDateKey               // H
-    ];
+    // 7 Hari ke Belakang + Hari Acuan: [H-7 .. H-1, H]
+    const checkDates = [];
+    for (let d = -BACKLOG_DAYS_BACK; d <= 0; d++) {
+      checkDates.push(addDays(refDateKey, d));
+    }
     const checkDateSet = new Set(checkDates);
     const minDateKey = checkDates[0];
 
@@ -1312,7 +1312,7 @@
     const todayWibSlash = formatDateSlash(todayWibKey);
     const isRefToday = refDateKey === todayWibKey;
 
-    // ==================== REKAP DINAMIS SEMUA GUDANG PER TANGGAL (H-2, H-1, H) ====================
+    // ==================== REKAP DINAMIS SEMUA GUDANG PER TANGGAL (H-7 s/d H) ====================
     const activeWarehouses = buildActiveWarehouses(Array.from(allOrders.values()));
 
     function makeEmptyWhMap() {
@@ -1322,22 +1322,25 @@
     }
 
     function buildBrandSummary(ordersList) {
-      const rows = checkDates.map((dk, idx) => ({
-        dateKey: dk,
-        dateSlash: formatDateSlash(dk),
-        roleLabel:
-          idx === 0 ? 'Backlog (H-2)'
-            : idx === 1 ? 'Backlog (H-1)'
-              : isRefToday ? 'Pesanan Hari Ini (H)' : 'Pesanan Hari Acuan (H)',
-        isBacklog: idx < 2,
-        byWh: makeEmptyWhMap(),
-        INSTANT: 0,
-        'SAME DAY': 0,
-        REGULER: 0,
-        rtsDone: 0,
-        rtsPending: 0,
-        total: 0
-      }));
+      const rows = checkDates.map((dk, idx) => {
+        const daysAgo = BACKLOG_DAYS_BACK - idx;
+        const isCurrentDay = daysAgo === 0;
+        return {
+          dateKey: dk,
+          dateSlash: formatDateSlash(dk),
+          roleLabel: isCurrentDay
+            ? (isRefToday ? 'Pesanan Hari Ini (H)' : 'Pesanan Hari Acuan (H)')
+            : `Backlog (H-${daysAgo})`,
+          isBacklog: !isCurrentDay,
+          byWh: makeEmptyWhMap(),
+          INSTANT: 0,
+          'SAME DAY': 0,
+          REGULER: 0,
+          rtsDone: 0,
+          rtsPending: 0,
+          total: 0
+        };
+      });
       const idxByDate = new Map(checkDates.map((dk, i) => [dk, i]));
 
       for (const ord of ordersList) {
@@ -1369,8 +1372,8 @@
       );
 
       const totals = sumRows(rows);
-      const backlogTotals = sumRows(rows.slice(0, 2));
-      const currentDayRow = rows[2];
+      const backlogTotals = sumRows(rows.slice(0, BACKLOG_DAYS_BACK));
+      const currentDayRow = rows[BACKLOG_DAYS_BACK];
 
       return { rows, totals, backlogTotals, currentDayRow };
     }
@@ -1404,7 +1407,7 @@
       todayWibSlash,
       isRefToday,
       checkDates,
-      periodLabel: `${formatDateSlash(checkDates[0])} s/d ${formatDateSlash(checkDates[2])} (H-2 s/d H)`,
+      periodLabel: `${formatDateSlash(checkDates[0])} s/d ${formatDateSlash(checkDates[BACKLOG_DAYS_BACK])} (H-${BACKLOG_DAYS_BACK} s/d H)`,
       latestExportLabel: latestExportTs ? latestExportTs.dateTimeDisplay : '-',
       activeBrandLabel,
       activeWarehouses,
@@ -1504,10 +1507,10 @@
     const rtsSd = rtsAll.byType['SAME DAY'];
     const rtsReg = rtsAll.byType.REGULER;
 
-    const masterTitle = `${cfg.masterChannelPrefix(data.activeBrandLabel)} — Semua "${cfg.openStatusLabel}" (Total: ${rtsAll.total} · Sudah RTS: ${rtsAll.rtsDone} | Belum RTS: ${rtsAll.rtsPending})`;
-    const instantTitle = `Instant (Total: ${rtsInst.total} · Sudah RTS: ${rtsInst.rtsDone} | Belum RTS: ${rtsInst.rtsPending})`;
-    const sameDayTitle = `Same Day (Total: ${rtsSd.total} · Sudah RTS: ${rtsSd.rtsDone} | Belum RTS: ${rtsSd.rtsPending})`;
-    const regulerTitle = `Reguler (Total: ${rtsReg.total} · Sudah RTS: ${rtsReg.rtsDone} | Belum RTS: ${rtsReg.rtsPending})`;
+    const masterTitle = `${cfg.masterChannelPrefix(data.activeBrandLabel)} (${rtsAll.total})`;
+    const instantTitle = `Instant (${rtsInst.total})`;
+    const sameDayTitle = `Same Day (${rtsSd.total})`;
+    const regulerTitle = `Reguler (${rtsReg.total})`;
 
     const masterHeaders = [
       { col: 'B', text: 'Invoice' },
@@ -1888,18 +1891,6 @@
       numericColLetters.push(colIndexToLetter(ci));
     }
 
-    const writeInfoBanner = (row, text, fill, opts = {}) => {
-      ws.mergeCells(row, 2, row, totalIdx);
-      const cell = ws.getCell(row, 2);
-      cell.value = text;
-      cell.font = { name: 'Calibri', size: opts.size || 10, bold: Boolean(opts.bold), italic: Boolean(opts.italic) };
-      cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
-      for (let ci = 2; ci <= totalIdx; ci++) {
-        ws.getCell(row, ci).border = THIN_BORDER;
-        if (fill) ws.getCell(row, ci).fill = fillSolid(fill);
-      }
-    };
-
     let nextRow = 2;
 
     blocks.forEach((summary) => {
@@ -1957,7 +1948,7 @@
 
       summary.rows.forEach((rObj, idx) => {
         const r = startR + idx;
-        const rowFill = idx === 2 ? 'FFFFF9E6' : null;
+        const rowFill = !rObj.isBacklog ? 'FFFFF9E6' : null;
         const writeNumCell = (colIdx, val) => {
           const c = ws.getCell(r, colIdx);
           c.value = val;
@@ -2026,7 +2017,7 @@
       const bl = summary.backlogTotals;
       const cur = summary.currentDayRow;
       const tot = summary.totals;
-      const blEndR = startR + 1;
+      const blEndR = startR + BACKLOG_DAYS_BACK - 1;
 
       const buildMetricResults = (obj) => [
         ...warehouses.map((wh) => obj.byWh[wh.key] || 0),
@@ -2045,7 +2036,7 @@
       writeSummaryRow(
         backlogR,
         'Subtotal Backlog',
-        `H-2 & H-1 (${summary.rows[0].dateSlash} – ${summary.rows[1].dateSlash})`,
+        `H-${BACKLOG_DAYS_BACK} s/d H-1`,
         numericColLetters.map((col, i) => ({ formula: `SUM(${col}${startR}:${col}${blEndR})`, result: blVals[i] })),
         'FFF4F6F2',
         null
@@ -2054,7 +2045,7 @@
       writeSummaryRow(
         todayR,
         data.isRefToday ? 'Pesanan Hari Ini' : 'Pesanan Hari Acuan',
-        `Tanggal H (${cur.dateSlash})`,
+        cur.dateSlash,
         numericColLetters.map((col, i) => ({ formula: `${col}${endR}`, result: curVals[i] })),
         'FFFFF9E6',
         null
@@ -2063,7 +2054,7 @@
       writeSummaryRow(
         sumR,
         'Jumlah',
-        `Grand Total H-2 s/d H (${data.periodLabel})`,
+        `H-${BACKLOG_DAYS_BACK} s/d H`,
         numericColLetters.map((col, i) => ({ formula: `SUM(${col}${startR}:${col}${endR})`, result: totVals[i] })),
         'FFEFEFEF',
         'FFF4CCCC'
@@ -2071,15 +2062,6 @@
 
       nextRow = sumR + 2;
     });
-
-    if (data.toShipOlderThanH2.length > 0) {
-      writeInfoBanner(
-        nextRow,
-        `Catatan: Ditemukan ${data.toShipOlderThanH2.length} pesanan berstatus "${cfg.openStatusLabel}" yang dibuat lebih lama dari H-2 (< ${formatDateSlash(data.checkDates[0])}).`,
-        'FFFFF2CC',
-        { italic: true }
-      );
-    }
 
     ws.columns = [
       { width: 4 },  // A
@@ -2481,12 +2463,12 @@
     const data = state.computed;
 
     if (!data) {
-      emptyState.style.display = 'block';
+      if (emptyState) emptyState.style.display = 'none';
       workspace.style.display = 'none';
       return;
     }
 
-    emptyState.style.display = 'none';
+    if (emptyState) emptyState.style.display = 'none';
     workspace.style.display = 'block';
 
     // Update controls
@@ -2506,7 +2488,10 @@
     document.getElementById('kpiPeriod').textContent = data.periodLabel;
     document.getElementById('kpiExportTime').textContent = `Update terakhir file: ${data.latestExportLabel}`;
     document.getElementById('kpiTotalBacklog').textContent = data.nomerPesananList.length;
-    const dateParts = sum.rows.map((r) => `${formatDateShortId(r.dateKey)}: ${r.total}`);
+    const dateParts = [
+      `Backlog H-${BACKLOG_DAYS_BACK}..H-1: ${sum.backlogTotals.total}`,
+      `${data.isRefToday ? 'Hari Ini' : 'Hari Acuan'}: ${sum.currentDayRow.total}`
+    ];
     if (state.includeOlderThanH2 && data.toShipOlderThanH2.length > 0) {
       dateParts.push(`<${formatDateShortId(data.checkDates[0])}: ${data.toShipOlderThanH2.length}`);
     }
@@ -2528,30 +2513,24 @@
     document.getElementById('kpiDeliveryBreakdown').textContent =
       `Instant: ${sum.totals.INSTANT} · Same Day: ${sum.totals['SAME DAY']} · Reguler: ${sum.totals.REGULER}`;
 
-    const cfg = getPageConfig(data.platform);
-    // Older than H-2 alert banner
+    // Filter opsional untuk pesanan lebih lama dari H-7 (tanpa teks penjelasan)
     const olderBanner = document.getElementById('olderWarningBanner');
-    if (data.toShipOlderThanH2.length > 0) {
-      olderBanner.style.display = 'flex';
-      olderBanner.innerHTML = `
-        <div class="warning-lead">
-          ${UI_ICONS.alert}
-          <div>
-            <strong>Perhatian:</strong> Ditemukan <strong>${data.toShipOlderThanH2.length}</strong> pesanan berstatus
-            <code>${escapeHtml(cfg.openStatusLabel)}</code> yang dibuat lebih lama dari 2 hari ke belakang (&lt; ${escapeHtml(formatDateSlash(data.checkDates[0]))}).
-          </div>
-        </div>
-        <label class="checkbox-inline">
-          <input type="checkbox" id="chkIncludeOlder" ${state.includeOlderThanH2 ? 'checked' : ''} />
-          Ikutsertakan ke Sheet Nomer pesanan
-        </label>
-      `;
-      document.getElementById('chkIncludeOlder').addEventListener('change', (e) => {
-        state.includeOlderThanH2 = e.target.checked;
-        refreshAll();
-      });
-    } else {
-      olderBanner.style.display = 'none';
+    if (olderBanner) {
+      if (data.toShipOlderThanH2.length > 0) {
+        olderBanner.style.display = 'flex';
+        olderBanner.innerHTML = `
+          <label class="checkbox-inline">
+            <input type="checkbox" id="chkIncludeOlder" ${state.includeOlderThanH2 ? 'checked' : ''} />
+            Sertakan pesanan &lt; ${escapeHtml(formatDateSlash(data.checkDates[0]))} (${data.toShipOlderThanH2.length})
+          </label>
+        `;
+        document.getElementById('chkIncludeOlder').addEventListener('change', (e) => {
+          state.includeOlderThanH2 = e.target.checked;
+          refreshAll();
+        });
+      } else {
+        olderBanner.style.display = 'none';
+      }
     }
 
     // Tab counts
@@ -2735,8 +2714,8 @@
       <div class="split-sheet-grid">
         <div class="sheet-box">
           <div class="sheet-box-title green-hdr">
-            <span>${escapeHtml(cfg.masterChannelPrefix(data.activeBrandLabel))} — Semua "${escapeHtml(cfg.openStatusLabel)}" (${filteredMain.length})</span>
-            <small>Sudah RTS: ${rts.rtsDone} | Belum RTS: ${rts.rtsPending} · Kolom B – H</small>
+            <span>${escapeHtml(cfg.masterChannelPrefix(data.activeBrandLabel))} (${filteredMain.length})</span>
+            <small>Sudah RTS: ${rts.rtsDone} | Belum RTS: ${rts.rtsPending}</small>
           </div>
           <div class="table-scroll">
             <table class="excel-table">
@@ -2976,7 +2955,7 @@
       <div class="sheet-box">
         <div class="sheet-box-title yellow-hdr">
           <span>${escapeHtml(brand)}</span>
-          <small>H-2 s/d ${data.isRefToday ? 'Hari Ini' : 'Tanggal Acuan'}</small>
+          <small>H-${BACKLOG_DAYS_BACK} s/d ${data.isRefToday ? 'Hari Ini' : 'Tanggal Acuan'}</small>
         </div>
         <div class="table-scroll">
           <table class="excel-table">
@@ -3002,7 +2981,7 @@
               ${rowsHtml}
               <tr class="subtotal-row">
                 <td class="text-center">Subtotal Backlog</td>
-                <td>H-2 &amp; H-1 (${escapeHtml(summary.rows[0].dateSlash)} – ${escapeHtml(summary.rows[1].dateSlash)})</td>
+                <td>H-${BACKLOG_DAYS_BACK} s/d H-1</td>
                 ${renderWhCells(bl.byWh)}
                 <td class="text-center">${bl.INSTANT}</td>
                 <td class="text-center">${bl['SAME DAY']}</td>
@@ -3013,7 +2992,7 @@
               </tr>
               <tr class="subtotal-row">
                 <td class="text-center">${data.isRefToday ? 'Pesanan Hari Ini' : 'Pesanan Hari Acuan'}</td>
-                <td>Tanggal H (${escapeHtml(cur.dateSlash)})</td>
+                <td>${escapeHtml(cur.dateSlash)}</td>
                 ${renderWhCells(cur.byWh)}
                 <td class="text-center">${cur.INSTANT}</td>
                 <td class="text-center">${cur['SAME DAY']}</td>
@@ -3024,7 +3003,7 @@
               </tr>
               <tr class="sum-row">
                 <td class="text-center font-bold">Jumlah</td>
-                <td class="font-bold">Grand Total H-2 s/d H</td>
+                <td class="font-bold">H-${BACKLOG_DAYS_BACK} s/d H</td>
                 ${renderWhCells(tot.byWh, { bold: true })}
                 <td class="text-center font-bold">${tot.INSTANT}</td>
                 <td class="text-center font-bold">${tot['SAME DAY']}</td>
@@ -3139,7 +3118,7 @@
         showToast(`File terdeteksi sebagai template ${cfg.navLabel}. Otomatis berpindah ke menu ${cfg.navLabel} (${loadedCount} file dimuat).`);
       } else {
         refreshAll();
-        showToast(`${loadedCount} file berhasil diproses! Mengecek otomatis H-2 s/d H.`);
+        showToast(`${loadedCount} file berhasil diproses (H-${BACKLOG_DAYS_BACK} s/d H).`);
       }
     } else if (duplicateCount > 0) {
       showToast(`${duplicateCount} file sudah dimuat.`);
