@@ -27,7 +27,7 @@
 
   const DEFAULT_BRAND_NAME = 'Marketplace';
   const BRAND_SUGGESTIONS = [
-    'Enesis', 'Royal Canin', 'P&G', 'Kispray', 'Plossa',
+    'Enesis', 'Royal Canin', 'P&G', 'Kino', 'Kispray', 'Plossa',
     'Inaba', 'Ranjani', 'Unilever', 'Nestle', 'Wardah', 'Kao', 'Kalbe'
   ];
   const KNOWN_BRAND_RULES = [
@@ -120,6 +120,11 @@
       name: 'Kao',
       filenameRe: /\bkao\b|\bbi[oò]re\b|\blaurier\b|\bmerries\b/i,
       productRe: /\bbi[oò]re\b|\blaurier\b|\bmerries\b|\battack\b|\bmagiclean\b/i
+    },
+    {
+      name: 'Kino',
+      filenameRe: /\bkino\b/i,
+      productRe: /\bkino\b|\bellips\b|\bsleek\b|\bcap\s*panda\b|\bcap\s*kaki\s*tiga\b|\beskulin\b|\bovale\b|\bresik[\s-]*v\b|\babsolute\b|\binstance\b|\bsasha\b/i
     },
     {
       name: 'Kalbe',
@@ -386,7 +391,7 @@
       .replace(/\b\d{8}(?:[\s_\-]+\d{8})?\b/g, ' ')
       .replace(/\bpart[\s_\-]*\d+(?:[\s_\-]*of[\s_\-]*\d+)?\b/gi, ' ')
       .replace(/\b\d{1,2}[\s\-_]*(?:jan(?:uari)?|feb(?:ruari)?|mar(?:et)?|apr(?:il)?|mei|jun(?:i)?|jul(?:i)?|agu(?:stus)?|sep(?:tember)?|okt(?:ober)?|nov(?:ember)?|des(?:ember)?)[\s\-_]*(?:\d{2,4})?\b/gi, ' ')
-      .replace(/\b(?:all\s*orders?|orders?\s*all|semua\s*pesanan|to\s*ship|perlu\s*dikirim|orderskulist|backlog|marketplace|tiktok|tokopedia|shopee|shop|export|orders?|all|pesanan|data|rekap|copy|final|revisi|raw|template|synthetic|test|part|of)\b/gi, ' ')
+      .replace(/\b(?:all\s*orders?|orders?\s*all|semua\s*pesanan|to\s*ship|toship|perlu\s*dikirim|orderskulist|backlog|marketplace|tiktok|tokopedia|shopee|shop|export|orders?|all|pesanan|data|rekap|copy|final|revisi|raw|template|synthetic|test|part|of|unpaid|shipping|completed|cancelled|canceled|return|refund)\b/gi, ' ')
       .replace(/\(\s*\d+\s*\)/g, ' ')
       .replace(/[_\-]+/g, ' ')
       .replace(/\b\d+\b/g, ' ')
@@ -484,8 +489,15 @@
     const s = String(status || '').trim().toLowerCase();
     return (
       s === 'to ship' ||
+      s === 'ready to ship' ||
+      s === 'to process' ||
+      s === 'processed' ||
       s === 'perlu dikirim' ||
+      s === 'perlu diproses' ||
+      s === 'sedang dikemas' ||
       s === 'menunggu pengiriman' ||
+      s === 'menunggu pickup' ||
+      s === 'menunggu penjemputan' ||
       s === 'siap dikirim' ||
       s === 'awaiting shipment' ||
       s === 'awaiting collection'
@@ -499,7 +511,7 @@
 
   function isUnpaidStatus(status) {
     const s = String(status || '').trim().toLowerCase();
-    return s === 'belum bayar' || s === 'unpaid' || s === 'menunggu pembayaran';
+    return s === 'belum bayar' || s === 'unpaid' || s === 'to pay' || s === 'menunggu pembayaran';
   }
 
   function isShopeeDispatchedStatus(status) {
@@ -509,7 +521,9 @@
       s === 'telah dikirim' ||
       s === 'dikirim' ||
       s === 'selesai' ||
+      s === 'shipping' ||
       s === 'shipped' ||
+      s === 'to receive' ||
       s === 'completed' ||
       s === 'delivered' ||
       s.startsWith('pesanan diterima')
@@ -538,7 +552,14 @@
 
   function classifyWarehouse(whName) {
     const w = String(whName || '').toLowerCase();
-    if (w.includes('surabaya') || w.includes('sby') || w.includes('sidoarjo') || w.includes('jatim')) {
+    if (
+      w.includes('surabaya') ||
+      w.includes('sby') ||
+      w.includes('sier') ||
+      w.includes('rungkut') ||
+      w.includes('sidoarjo') ||
+      w.includes('jatim')
+    ) {
       return 'SBY';
     }
     return 'JKT';
@@ -604,6 +625,7 @@
         }
         const hasOrderId =
           headerMap['order id'] !== undefined ||
+          headerMap['order sn'] !== undefined ||
           headerMap['no. pesanan'] !== undefined ||
           headerMap['nomor pesanan'] !== undefined ||
           headerMap['no pesanan'] !== undefined ||
@@ -621,12 +643,15 @@
             headerMap['waktu pengiriman diatur'] !== undefined ||
             headerMap['diskon dari shopee'] !== undefined ||
             headerMap['pesanan harus dikirimkan sebelum (menghindari keterlambatan)'] !== undefined ||
-            headerMap['opsi pengiriman'] !== undefined;
+            headerMap['opsi pengiriman'] !== undefined ||
+            headerMap['order creation date'] !== undefined ||
+            headerMap['shipping option'] !== undefined ||
+            headerMap['sku reference no.'] !== undefined;
           const hasTiktokCols =
-            headerMap['order id'] !== undefined ||
             headerMap['rts time'] !== undefined ||
             headerMap['delivery option'] !== undefined ||
-            headerMap['order substatus'] !== undefined;
+            headerMap['order substatus'] !== undefined ||
+            (headerMap['order id'] !== undefined && !hasShopeeCols);
           const platform =
             (isShopeeSheet || hasShopeeCols) && !isOrderSkuList && !hasTiktokCols
               ? 'shopee'
@@ -688,24 +713,24 @@
     const { sheet, range, headerRow, headerMap, sheetName, platform } = target;
 
     const cols = {
-      orderId: pickCol(headerMap, ['order id', 'no. pesanan', 'nomor pesanan', 'no pesanan', 'invoice']),
+      orderId: pickCol(headerMap, ['order id', 'order sn', 'no. pesanan', 'nomor pesanan', 'no pesanan', 'invoice']),
       orderStatus: pickCol(headerMap, ['order status', 'status pesanan']),
       orderSubstatus: pickCol(headerMap, ['order substatus', 'substatus pesanan']),
-      pickupMode: pickCol(headerMap, ['antar ke counter/ pick-up', 'antar ke counter/pick-up']),
-      shipByTime: pickCol(headerMap, ['pesanan harus dikirimkan sebelum (menghindari keterlambatan)', 'batas waktu pengiriman']),
-      createdTime: pickCol(headerMap, ['created time', 'waktu pesanan dibuat', 'waktu dibuat', 'tanggal dibuat']),
+      pickupMode: pickCol(headerMap, ['antar ke counter/ pick-up', 'antar ke counter/pick-up', 'shipment method']),
+      shipByTime: pickCol(headerMap, ['pesanan harus dikirimkan sebelum (menghindari keterlambatan)', 'ship by date', 'batas waktu pengiriman']),
+      createdTime: pickCol(headerMap, ['created time', 'order creation date', 'waktu pesanan dibuat', 'waktu dibuat', 'tanggal dibuat']),
       dateOnly: pickCol(headerMap, ['date', 'tanggal']),
-      paidTime: pickCol(headerMap, ['paid time', 'waktu pembayaran dilakukan', 'waktu pembayaran', 'waktu dibayar']),
-      rtsTime: pickCol(headerMap, ['rts time', 'waktu rts', 'waktu pengiriman diatur']),
+      paidTime: pickCol(headerMap, ['paid time', 'order paid time', 'waktu pembayaran dilakukan', 'waktu pembayaran', 'waktu dibayar']),
+      rtsTime: pickCol(headerMap, ['rts time', 'waktu rts', 'waktu pengiriman diatur', 'ship time']),
       shippedTime: pickCol(headerMap, ['shipped time', 'waktu pengiriman', 'waktu dikirim']),
-      deliveredTime: pickCol(headerMap, ['delivered time', 'waktu diterima', 'waktu pesanan selesai']),
+      deliveredTime: pickCol(headerMap, ['delivered time', 'waktu diterima', 'waktu pesanan selesai', 'order complete time']),
       cancelledTime: pickCol(headerMap, ['cancelled time', 'canceled time', 'waktu pembatalan']),
       warehouse: pickCol(headerMap, ['warehouse name', 'nama gudang', 'warehouse']),
-      trackingId: pickCol(headerMap, ['tracking id', 'no. resi', 'nomor resi', 'no resi', 'resi']),
-      deliveryOption: pickCol(headerMap, ['delivery option', 'opsi pengiriman', 'tipe pengiriman']),
+      trackingId: pickCol(headerMap, ['tracking id', 'tracking number', 'no. resi', 'nomor resi', 'no resi', 'resi']),
+      deliveryOption: pickCol(headerMap, ['delivery option', 'shipping option', 'opsi pengiriman', 'tipe pengiriman']),
       shippingProvider: pickCol(headerMap, ['shipping provider name', 'jasa kirim', 'kurir']),
       productName: pickCol(headerMap, ['product name', 'nama produk']),
-      sellerSku: pickCol(headerMap, ['seller sku', 'nomor referensi sku', 'sku induk', 'sku penjual']),
+      sellerSku: pickCol(headerMap, ['seller sku', 'sku reference no.', 'parent sku reference no.', 'nomor referensi sku', 'sku induk', 'sku penjual']),
       brandCol: pickCol(headerMap, ['brand', 'merek', 'nama brand', 'shop name', 'store name', 'nama toko', 'seller name']),
       quantity: pickCol(headerMap, ['quantity', 'jumlah']),
       orderChannel: pickCol(headerMap, ['order channel', 'kanal pesanan', 'tipe pesanan']),
@@ -983,20 +1008,12 @@
       ordersByDate.set(order.dateKey, dayOrders);
     }
 
-    return [-2, -1, 0, 1].map((offset) => {
+    return [0].map((offset) => {
       const dateKey = addDays(todayKey, offset);
       const dateShort = formatDateShortId(dateKey);
-      const isReminder = offset >= 0;
-      const groupLabel =
-        offset === -2 ? 'Backlog (H-2)'
-          : offset === -1 ? 'Backlog (H-1)'
-            : offset === 0 ? 'Pesanan Hari Ini (Reminder)'
-              : 'Reminder Besok';
-      const shortGroupLabel =
-        offset === -2 ? 'Backlog (H-2)'
-          : offset === -1 ? 'Backlog (H-1)'
-            : offset === 0 ? 'Hari Ini (Reminder)'
-              : 'Reminder Besok';
+      const isReminder = false;
+      const groupLabel = 'Hari Ini';
+      const shortGroupLabel = 'Hari Ini';
       const dayOrders = ordersByDate.get(dateKey) ?? [];
       const slots = CHECKPOINT_HOURS.map((hour) => {
         const slotMs = checkpointEpochMs(dateKey, hour);
@@ -1066,10 +1083,11 @@
         offset,
         dateKey,
         dateShort,
+        dateFullId: formatDateFullId(dateKey),
         dateSlash: formatDateSlash(dateKey),
         groupLabel,
         shortGroupLabel,
-        dateLabel: `${dateShort} · ${shortGroupLabel}`,
+        dateLabel: formatDateFullId(dateKey),
         isReminder,
         slots,
         counts,
@@ -1521,6 +1539,8 @@
     const types = ['INSTANT', 'SAME DAY', 'REGULER'];
     const typeFill = { INSTANT: 'FFD0E0E3', 'SAME DAY': 'FFFFF2CC', REGULER: 'FFEFEFEF' };
     const statusFill = { 'on process': 'FFFFF2CC', done: 'FFD9EAD3', dibatalkan: 'FFF4CCCC' };
+    const todayBlock = data.tiktokDailyBlocks[0];
+    const openOrders = data.nomerPesananList || [];
 
     const writeSectionLabel = (row, endCol, value, fill, opts = {}) => {
       ws.mergeCells(row, 2, row, endCol);
@@ -1539,62 +1559,8 @@
       }
     };
 
-    // ==================== HEADER PENJELASAN BACKLOG & PESANAN HARI INI (BARIS 1-4) ====================
-    const b0 = data.tiktokDailyBlocks[0];
-    const b1 = data.tiktokDailyBlocks[1];
-    const b2 = data.tiktokDailyBlocks[2];
-    const b3 = data.tiktokDailyBlocks[3];
-    const backlogBlocks = [b0, b1];
-    const sumPendingBlocks = (list) => list.reduce(
-      (acc, blk) => {
-        acc.INSTANT += blk.pendingByType.INSTANT;
-        acc['SAME DAY'] += blk.pendingByType['SAME DAY'];
-        acc.REGULER += blk.pendingByType.REGULER;
-        acc.JKT += blk.pendingByWh.JKT;
-        acc.SBY += blk.pendingByWh.SBY;
-        acc.rtsDone += blk.pendingRts.done;
-        acc.rtsPending += blk.pendingRts.pending;
-        acc.total += blk.pendingOrders.length;
-        return acc;
-      },
-      { INSTANT: 0, 'SAME DAY': 0, REGULER: 0, JKT: 0, SBY: 0, rtsDone: 0, rtsPending: 0, total: 0 }
-    );
-    const blSum = sumPendingBlocks(backlogBlocks);
-    const tdSum = sumPendingBlocks([b2]);
-    const allOpenSum = sumPendingBlocks(data.tiktokDailyBlocks);
-
-    writeSectionLabel(
-      1, 14,
-      `${cfg.backlogSheetName} — ${data.activeBrandLabel} | Tanggal Hari Ini (WIB): ${data.todayWibFullId}`,
-      'FFD9EAD3',
-      { size: 11, bold: true, italic: false }
-    );
-    ws.getRow(1).height = 24;
-
-    writeSectionLabel(
-      2, 14,
-      `Brand: ${data.activeBrandLabel}  |  Update Data File: ${data.latestExportLabel} WIB  |  Batas Data Checkpoint: ${data.tiktokCutoffLabel ? data.tiktokCutoffLabel + ' WIB' : 'Belum diketahui'}  |  Waktu Unduh: ${data.downloadTimeLabel || '-'}`,
-      'FFF4F6F2',
-      { bold: false, italic: false }
-    );
-    writeSectionLabel(
-      3, 14,
-      `Penjelasan Tanggal: Backlog (H-2 & H-1) = ${b0.dateSlash} & ${b1.dateSlash} (pesanan 2 hari ke belakang belum terkirim)  |  Pesanan Hari Ini (Reminder Gudang) = ${b2.dateSlash}  |  Reminder Besok = ${b3.dateSlash}`,
-      'FFF4F6F2',
-      { bold: false, italic: false }
-    );
-    writeSectionLabel(
-      4, 14,
-      `Ringkasan Terbuka Saat Ekspor: Backlog (H-2 & H-1) = ${blSum.total} pesanan (Instant: ${blSum.INSTANT}, Same Day: ${blSum['SAME DAY']}, Reguler: ${blSum.REGULER} · Sudah RTS: ${blSum.rtsDone} | Belum RTS: ${blSum.rtsPending})  |  Pesanan Hari Ini (${b2.dateShort}) = ${tdSum.total} pesanan (Instant: ${tdSum.INSTANT}, Same Day: ${tdSum['SAME DAY']}, Reguler: ${tdSum.REGULER} · Sudah RTS: ${tdSum.rtsDone} | Belum RTS: ${tdSum.rtsPending})`,
-      'FFFFF9E6',
-      { bold: false, italic: false }
-    );
-    ws.getRow(2).height = 20;
-    ws.getRow(3).height = 22;
-    ws.getRow(4).height = 28;
-
-    // ==================== BAGIAN ATAS (BARIS 6-11): MATRIKS CHECKPOINT MULTI-HARI ====================
-    const topStartRow = 6;
+    // ==================== TABEL CHECKPOINT TANGGAL SEKARANG (BARIS 2-7, TANPA TEKS ATAS) ====================
+    const topStartRow = 2;
     ws.mergeCells(`B${topStartRow}:B${topStartRow + 1}`);
     const hdrType = ws.getCell(`B${topStartRow}`);
     hdrType.value = 'TYPE PENGIRIMAN';
@@ -1611,153 +1577,47 @@
       cell.border = THIN_BORDER;
     });
 
-    data.tiktokDailyBlocks.forEach((blk, dIdx) => {
-      const startCol = 3 + dIdx * 3; // C=3, F=6, I=9, L=12
-      ws.mergeCells(topStartRow, startCol, topStartRow, startCol + 2);
-      const dCell = ws.getCell(topStartRow, startCol);
-      dCell.value = blk.dateLabel;
-      dCell.font = { name: 'Arial', size: 10, bold: true };
-      dCell.fill = fillSolid(blk.isReminder ? 'FFFFF2CC' : 'FFD9EAD3');
-      dCell.alignment = { horizontal: 'center', vertical: 'middle' };
-      for (let c = startCol; c <= startCol + 2; c++) {
-        ws.getCell(topStartRow, c).border = THIN_BORDER;
-      }
+    const startCol = 3; // C..E
+    ws.mergeCells(topStartRow, startCol, topStartRow, startCol + 2);
+    const dCell = ws.getCell(topStartRow, startCol);
+    dCell.value = todayBlock.dateLabel;
+    dCell.font = { name: 'Arial', size: 10, bold: true };
+    dCell.fill = fillSolid('FFD9EAD3');
+    dCell.alignment = { horizontal: 'center', vertical: 'middle' };
+    for (let c = startCol; c <= startCol + 2; c++) {
+      ws.getCell(topStartRow, c).border = THIN_BORDER;
+    }
 
-      blk.slots.forEach((slot, sIdx) => {
-        const col = startCol + sIdx;
-        const tCell = ws.getCell(topStartRow + 1, col);
-        tCell.value = slot.label;
-        tCell.font = { name: 'Arial', size: 10, bold: true };
-        tCell.fill = fillSolid('FFEFEFEF');
-        tCell.alignment = { horizontal: 'center', vertical: 'middle' };
-        tCell.border = THIN_BORDER;
+    todayBlock.slots.forEach((slot, sIdx) => {
+      const col = startCol + sIdx;
+      const tCell = ws.getCell(topStartRow + 1, col);
+      tCell.value = slot.label;
+      tCell.font = { name: 'Arial', size: 10, bold: true };
+      tCell.fill = fillSolid('FFEFEFEF');
+      tCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      tCell.border = THIN_BORDER;
 
-        types.forEach((tp, tIdx) => {
-          const vCell = ws.getCell(topStartRow + 2 + tIdx, col);
-          vCell.value = blk.counts[tp][sIdx];
-          vCell.font = { name: 'Arial', size: 10 };
-          vCell.alignment = { horizontal: 'center', vertical: 'middle' };
-          vCell.border = THIN_BORDER;
-        });
+      types.forEach((tp, tIdx) => {
+        const vCell = ws.getCell(topStartRow + 2 + tIdx, col);
+        vCell.value = todayBlock.counts[tp][sIdx];
+        vCell.font = { name: 'Arial', size: 10 };
+        vCell.alignment = { horizontal: 'center', vertical: 'middle' };
+        vCell.border = THIN_BORDER;
       });
-
-      const pendingRow = topStartRow + 5;
-      ws.mergeCells(pendingRow, startCol, pendingRow, startCol + 2);
-      const pendingCell = ws.getCell(pendingRow, startCol);
-      pendingCell.value = blk.pendingCount;
-      pendingCell.font = { bold: true };
-      pendingCell.alignment = { horizontal: 'center' };
-      for (let c = startCol; c <= startCol + 2; c++) {
-        ws.getCell(pendingRow, c).border = THIN_BORDER;
-      }
     });
 
     const pendingRow = topStartRow + 5;
     ws.getCell(`B${pendingRow}`).value = 'Sisa saat ekspor';
-    ws.getCell(`B${pendingRow}`).font = { bold: true };
+    ws.getCell(`B${pendingRow}`).font = { name: 'Arial', size: 10, bold: true };
     ws.getCell(`B${pendingRow}`).border = THIN_BORDER;
-    ws.mergeCells(`B${pendingRow + 1}:N${pendingRow + 1}`);
-    ws.getCell(`B${pendingRow + 1}`).value = TIKTOK_TOMORROW_REMINDER;
-    ws.getCell(`B${pendingRow + 1}`).font = { name: 'Arial', size: 10, italic: true };
-
-    // ==================== RINGKASAN DETAIL BACKLOG, HARI INI & STATUS RTS PER TANGGAL ====================
-    let row = pendingRow + 3;
-    writeSectionLabel(row++, 14, 'Ringkasan Detail Backlog, Pesanan Hari Ini & Status RTS per Tanggal (WIB)', 'FFD9EAD3', { bold: true, italic: false });
-
-    const recapCols = [
-      [2, 2, 'Tanggal'],
-      [3, 5, 'Kelompok / Keterangan'],
-      [6, 6, 'Instant'],
-      [7, 7, 'Same Day'],
-      [8, 8, 'Reguler'],
-      [9, 9, 'Sudah RTS'],
-      [10, 10, 'Belum RTS'],
-      [11, 11, 'JKT'],
-      [12, 12, 'SBY'],
-      [13, 14, 'Total Terbuka']
-    ];
-    const writeRecapRow = (r, values, { isHeader = false, fill = null, bold = false, isFormula = false } = {}) => {
-      recapCols.forEach(([first, last], idx) => {
-        if (first !== last) ws.mergeCells(r, first, r, last);
-        const cell = ws.getCell(r, first);
-        cell.value = values[idx];
-        cell.font = { name: 'Arial', size: 10, bold: isHeader || bold || idx === 9 };
-        cell.alignment = { horizontal: idx === 1 && !isHeader ? 'left' : 'center', vertical: 'middle', wrapText: true };
-        if (!isHeader && idx >= 2) {
-          cell.numFmt = idx === 9 || bold ? '#,##0' : '#,##0;-#,##0;"-"';
-        }
-        if (!isHeader && idx === 0) cell.numFmt = '@';
-        for (let c = first; c <= last; c++) {
-          ws.getCell(r, c).border = THIN_BORDER;
-          if (isHeader) ws.getCell(r, c).fill = fillSolid('FFEFEFEF');
-          else if (fill) ws.getCell(r, c).fill = fillSolid(fill);
-        }
-      });
-    };
-
-    writeRecapRow(row++, recapCols.map((c) => c[2]), { isHeader: true });
-    const recapDataStart = row;
-    data.tiktokDailyBlocks.forEach((blk) => {
-      const r = row++;
-      const totalVal = blk.pendingOrders.length;
-      writeRecapRow(r, [
-        blk.dateSlash,
-        blk.groupLabel,
-        blk.pendingByType.INSTANT,
-        blk.pendingByType['SAME DAY'],
-        blk.pendingByType.REGULER,
-        blk.pendingRts.done,
-        blk.pendingRts.pending,
-        blk.pendingByWh.JKT,
-        blk.pendingByWh.SBY,
-        { formula: `SUM(F${r}:H${r})`, result: totalVal }
-      ], { fill: blk.offset === 0 ? 'FFFFF9E6' : null });
-    });
-    const rBlEnd = recapDataStart + 1;
-    const rTodayRow = recapDataStart + 2;
-    const rAllEnd = recapDataStart + 3;
-
-    const blSubRow = row++;
-    writeRecapRow(blSubRow, [
-      'Subtotal',
-      `Total Backlog (${b0.dateShort} & ${b1.dateShort})`,
-      { formula: `SUM(F${recapDataStart}:F${rBlEnd})`, result: blSum.INSTANT },
-      { formula: `SUM(G${recapDataStart}:G${rBlEnd})`, result: blSum['SAME DAY'] },
-      { formula: `SUM(H${recapDataStart}:H${rBlEnd})`, result: blSum.REGULER },
-      { formula: `SUM(I${recapDataStart}:I${rBlEnd})`, result: blSum.rtsDone },
-      { formula: `SUM(J${recapDataStart}:J${rBlEnd})`, result: blSum.rtsPending },
-      { formula: `SUM(K${recapDataStart}:K${rBlEnd})`, result: blSum.JKT },
-      { formula: `SUM(L${recapDataStart}:L${rBlEnd})`, result: blSum.SBY },
-      { formula: `SUM(M${recapDataStart}:M${rBlEnd})`, result: blSum.total }
-    ], { fill: 'FFF4F6F2', bold: true });
-
-    const tdSubRow = row++;
-    writeRecapRow(tdSubRow, [
-      'Hari Ini',
-      `Total Pesanan Hari Ini (${b2.dateSlash})`,
-      { formula: `F${rTodayRow}`, result: tdSum.INSTANT },
-      { formula: `G${rTodayRow}`, result: tdSum['SAME DAY'] },
-      { formula: `H${rTodayRow}`, result: tdSum.REGULER },
-      { formula: `I${rTodayRow}`, result: tdSum.rtsDone },
-      { formula: `J${rTodayRow}`, result: tdSum.rtsPending },
-      { formula: `K${rTodayRow}`, result: tdSum.JKT },
-      { formula: `L${rTodayRow}`, result: tdSum.SBY },
-      { formula: `M${rTodayRow}`, result: tdSum.total }
-    ], { fill: 'FFFFF2CC', bold: true });
-
-    const grandRow = row++;
-    writeRecapRow(grandRow, [
-      'Grand Total',
-      'Total Semua Pesanan Terbuka (H-2 s/d H+1)',
-      { formula: `SUM(F${recapDataStart}:F${rAllEnd})`, result: allOpenSum.INSTANT },
-      { formula: `SUM(G${recapDataStart}:G${rAllEnd})`, result: allOpenSum['SAME DAY'] },
-      { formula: `SUM(H${recapDataStart}:H${rAllEnd})`, result: allOpenSum.REGULER },
-      { formula: `SUM(I${recapDataStart}:I${rAllEnd})`, result: allOpenSum.rtsDone },
-      { formula: `SUM(J${recapDataStart}:J${rAllEnd})`, result: allOpenSum.rtsPending },
-      { formula: `SUM(K${recapDataStart}:K${rAllEnd})`, result: allOpenSum.JKT },
-      { formula: `SUM(L${recapDataStart}:L${rAllEnd})`, result: allOpenSum.SBY },
-      { formula: `SUM(M${recapDataStart}:M${rAllEnd})`, result: allOpenSum.total }
-    ], { fill: 'FFE2EFDA', bold: true });
+    ws.mergeCells(pendingRow, startCol, pendingRow, startCol + 2);
+    const pendingCell = ws.getCell(pendingRow, startCol);
+    pendingCell.value = openOrders.length;
+    pendingCell.font = { name: 'Arial', size: 10, bold: true };
+    pendingCell.alignment = { horizontal: 'center', vertical: 'middle' };
+    for (let c = startCol; c <= startCol + 2; c++) {
+      ws.getCell(pendingRow, c).border = THIN_BORDER;
+    }
 
     const writeDetailRow = (r, values, { header = false, invoice = false } = {}) => {
       values.forEach((value, index) => {
@@ -1772,39 +1632,36 @@
       });
     };
 
-    ws.columns = [{ width: 4 }, { width: 23 }, ...Array.from({ length: 12 }, () => ({ width: 13 }))];
-    row += 2;
-    const historyBlocks = data.tiktokDailyBlocks.filter((block) => block.slots.some((slot) => slot.available));
-    if (historyBlocks.length === 0) {
-      writeSectionLabel(row++, 5, 'Belum ada riwayat pengecekan.');
-      row++;
-    }
-    for (const block of historyBlocks) {
-      const slotLabels = block.slots.map((slot) => slot.label);
-      writeSectionLabel(row++, 5, block.dateLabel, block.isReminder ? 'FFFFF2CC' : 'FFD9EAD3');
-      writeDetailRow(row++, ['TYPE PENGIRIMAN', ...slotLabels], { header: true });
-      for (const type of types) {
-        writeDetailRow(row++, [type, ...block.counts[type]]);
-      }
-      for (const type of types.slice(0, 2)) {
-        row++;
-        writeSectionLabel(row++, 5, type, typeFill[type]);
-        writeDetailRow(row++, ['Invoice', ...slotLabels], { header: true });
-        const trackerRows = block.invoiceTrackerRows.filter((tracker) => tracker.deliveryCategory === type);
-        if (trackerRows.length === 0) writeSectionLabel(row++, 5, 'Tidak ada invoice yang tercatat.');
-        for (const tracker of trackerRows) {
-          writeDetailRow(row++, [String(tracker.orderId), ...tracker.statuses], { invoice: true });
-        }
-      }
-      row++;
-    }
+    const rtsColWidth = data.platform === 'shopee' ? 28 : 21;
+    ws.columns = [
+      { width: 4 },  // A
+      { width: 24 }, // B
+      { width: 16 }, // C
+      { width: 16 }, // D
+      { width: 16 }, // E
+      { width: 22 }, // F
+      { width: 14 }, // G
+      { width: rtsColWidth }, // H
+      { width: 14 }, // I
+      { width: 26 }  // J
+    ];
 
-    writeSectionLabel(row++, 14, 'Detail Pesanan Terbuka Saat Ekspor (Backlog & Pesanan Hari Ini)', 'FFD9EAD3', { bold: true, italic: false });
+    let row = pendingRow + 2;
+    const slotLabels = todayBlock.slots.map((slot) => slot.label);
+    for (const type of types.slice(0, 2)) {
+      writeSectionLabel(row++, 5, type, typeFill[type]);
+      writeDetailRow(row++, ['Invoice', ...slotLabels], { header: true });
+      const trackerRows = todayBlock.invoiceTrackerRows.filter((tracker) => tracker.deliveryCategory === type);
+      if (trackerRows.length === 0) writeSectionLabel(row++, 5, 'Tidak ada invoice yang tercatat.');
+      for (const tracker of trackerRows) {
+        writeDetailRow(row++, [String(tracker.orderId), ...tracker.statuses], { invoice: true });
+      }
+      row++;
+    }
 
     const statusColumns = [
-      [2, 2, 'Tanggal Pesanan'], [3, 4, 'Kelompok'], [5, 6, 'Invoice'],
-      [7, 8, 'Gudang'], [9, 9, 'Tipe'], [10, 11, cfg.rtsColumnLabel],
-      [12, 12, 'Status RTS'], [13, 14, 'Status / Substatus']
+      [2, 2, 'Tanggal'], [3, 4, 'Invoice'], [5, 6, 'Gudang'],
+      [7, 7, 'Tipe'], [8, 8, cfg.rtsColumnLabel], [9, 9, 'Status RTS'], [10, 10, 'Status / Substatus']
     ];
     const writeStatusRow = (r, values, isHeader, orderObj) => {
       const rtsTimestamp = orderObj?.rtsTs || null;
@@ -1813,7 +1670,7 @@
       statusColumns.forEach(([first, last], i) => {
         if (first !== last) ws.mergeCells(r, first, r, last);
         const cell = ws.getCell(r, first);
-        if (!isHeader && i === 5) {
+        if (!isHeader && i === 4) {
           if (rtsTimestamp) {
             cell.value = new Date(rtsTimestamp.epochMs);
             cell.numFmt = 'dd/mm/yyyy hh:mm:ss';
@@ -1826,7 +1683,7 @@
             cell.font = { name: 'Arial', size: 10, italic: true, color: { argb: 'FF7B4E1E' } };
           }
           cell.alignment = { horizontal: 'center', vertical: 'middle' };
-        } else if (!isHeader && i === 6) {
+        } else if (!isHeader && i === 5) {
           cell.value = isReady ? 'Sudah RTS' : 'Belum RTS';
           cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: isReady ? 'FF245747' : 'FF7B4E1E' } };
           cell.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -1839,8 +1696,8 @@
             for (let c = first; c <= last; c++) ws.getCell(r, c).fill = fillSolid('FFEFEFEF');
           } else {
             cell.font = { name: 'Arial', size: 10 };
-            if (i === 0 || i === 4) cell.alignment = { horizontal: 'center', vertical: 'middle' };
-            if (i === 2) cell.numFmt = '@';
+            if (i === 0 || i === 3) cell.alignment = { horizontal: 'center', vertical: 'middle' };
+            if (i === 1) cell.numFmt = '@';
           }
         }
         for (let c = first; c <= last; c++) {
@@ -1848,24 +1705,27 @@
         }
       });
     };
+
     for (const type of types) {
-      writeSectionLabel(row++, 14, type, typeFill[type]);
+      writeSectionLabel(row++, 10, type, typeFill[type]);
       writeStatusRow(row++, statusColumns.map((column) => column[2]), true, null);
       const sectionFirstRow = row;
-      for (const block of data.tiktokDailyBlocks) {
-        for (const order of block.pendingOrders) {
-          if (order.deliveryCategory !== type) continue;
-          const statusCombined = order.orderSubstatus
-            ? `${order.orderStatus} · ${order.orderSubstatus}`
-            : order.orderStatus;
-          writeStatusRow(row++, [
-            block.dateSlash, block.groupLabel,
-            String(order.orderId), order.warehouseName, order.deliveryCategory,
-            null, null, statusCombined
-          ], false, order);
-        }
+      for (const order of openOrders) {
+        if (order.deliveryCategory !== type) continue;
+        const statusCombined = order.orderSubstatus
+          ? `${order.orderStatus} · ${order.orderSubstatus}`
+          : order.orderStatus;
+        writeStatusRow(row++, [
+          order.dateSlash,
+          String(order.orderId),
+          order.warehouseName,
+          order.deliveryCategory,
+          null,
+          null,
+          statusCombined
+        ], false, order);
       }
-      if (row === sectionFirstRow) writeSectionLabel(row++, 14, 'Belum ada pesanan terbuka yang tercatat.');
+      if (row === sectionFirstRow) writeSectionLabel(row++, 10, 'Belum ada pesanan terbuka yang tercatat.');
       row++;
     }
   }
@@ -2246,26 +2106,23 @@
   function copyBacklogTiktokTopTsv() {
     const data = computeBacklogData();
     if (!data) return;
-    const rDate = ['TYPE PENGIRIMAN'];
+    const blk = data.tiktokDailyBlocks[0];
+    const rDate = ['TYPE PENGIRIMAN', blk.dateLabel, '', ''];
     const rHour = [''];
     const rInst = ['INSTANT'];
     const rSame = ['SAME DAY'];
     const rReg = ['REGULER'];
-    const rPending = ['Sisa saat ekspor'];
+    const rPending = ['Sisa saat ekspor', data.nomerPesananList.length, '', ''];
 
-    data.tiktokDailyBlocks.forEach((blk) => {
-      rDate.push(blk.dateLabel, '', '');
-      rPending.push(blk.pendingCount, '', '');
-      blk.slots.forEach((s, idx) => {
-        rHour.push(s.label);
-        rInst.push(blk.counts.INSTANT[idx]);
-        rSame.push(blk.counts['SAME DAY'][idx]);
-        rReg.push(blk.counts.REGULER[idx]);
-      });
+    blk.slots.forEach((s, idx) => {
+      rHour.push(s.label);
+      rInst.push(blk.counts.INSTANT[idx]);
+      rSame.push(blk.counts['SAME DAY'][idx]);
+      rReg.push(blk.counts.REGULER[idx]);
     });
 
     const cfg = getPageConfig(data.platform);
-    copyTsvToClipboard([rDate, rHour, rInst, rSame, rReg, rPending], `Tabel Atas ${cfg.backlogSheetName}`);
+    copyTsvToClipboard([rDate, rHour, rInst, rSame, rReg, rPending], `Tabel ${cfg.backlogSheetName}`);
   }
 
   // ==================== UI RENDERING ====================
@@ -2560,7 +2417,7 @@
 
     // Tab counts
     document.getElementById('badgeNomerPesanan').textContent = data.nomerPesananList.length;
-    document.getElementById('badgeTiktokDates').textContent = `${data.tiktokDailyBlocks.length} Hari`;
+    document.getElementById('badgeTiktokDates').textContent = data.tiktokDailyBlocks[0]?.dateShort || 'Hari Ini';
     document.getElementById('badgeRekapTotal').textContent = data.activeSummary.totals.total;
 
     renderActiveTabContent(data);
@@ -2785,73 +2642,66 @@
 
   function renderTabBacklogTiktok(container, data) {
     const cfg = getPageConfig(data.platform);
-    const blocks = data.tiktokDailyBlocks;
+    const block = data.tiktokDailyBlocks[0];
+    const openOrders = data.nomerPesananList || [];
     const types = ['INSTANT', 'SAME DAY', 'REGULER'];
     const typeHeadingClass = { INSTANT: 'hdr-cyan', 'SAME DAY': 'hdr-yellow', REGULER: 'hdr-gray' };
-    const slotHeaders = (block) => block.slots
+    const slotHeaders = block.slots
       .map((slot) => `<th class="text-center hdr-gray">${escapeHtml(slot.label)}</th>`)
       .join('');
-    const countCells = (block, type) => block.slots.map((slot, index) => {
+    const countCells = (type) => block.slots.map((slot, index) => {
       const count = slot.available ? block.counts[type][index] : null;
       return `<td class="text-center ${slot.available ? '' : 'cell-future'}">${count ?? ''}</td>`;
     }).join('');
 
-    const topDateCols = blocks
-      .map((block) => `
-        <th colspan="${block.slots.length}" class="text-center ${block.isReminder ? 'hdr-cyan' : 'hdr-green'}">
-          ${escapeHtml(block.dateShort)}
-          <div class="th-sub">${escapeHtml(block.shortGroupLabel)}</div>
-        </th>`)
-      .join('');
-    const topSlotCols = blocks.map(slotHeaders).join('');
     const topBodyRows = types
-      .map((type) => `<tr><td class="font-bold">${type}</td>${blocks.map((block) => countCells(block, type)).join('')}</tr>`)
-      .join('');
-    const pendingCells = blocks
-      .map((block) => `<td colspan="${block.slots.length}" class="text-center font-bold">${block.pendingCount ?? ''}</td>`)
+      .map((type) => `<tr><td class="font-bold">${type}</td>${countCells(type)}</tr>`)
       .join('');
 
-    const sumPending = (list) => list.reduce(
-      (acc, blk) => {
-        acc.INSTANT += blk.pendingByType.INSTANT;
-        acc['SAME DAY'] += blk.pendingByType['SAME DAY'];
-        acc.REGULER += blk.pendingByType.REGULER;
-        acc.rtsDone += blk.pendingRts.done;
-        acc.rtsPending += blk.pendingRts.pending;
-        acc.JKT += blk.pendingByWh.JKT;
-        acc.SBY += blk.pendingByWh.SBY;
-        acc.total += blk.pendingOrders.length;
-        return acc;
-      },
-      { INSTANT: 0, 'SAME DAY': 0, REGULER: 0, rtsDone: 0, rtsPending: 0, JKT: 0, SBY: 0, total: 0 }
-    );
-    const blSum = sumPending(blocks.slice(0, 2));
-    const tdSum = sumPending([blocks[2]]);
-    const allSum = sumPending(blocks);
-
-    const detailSummaryRows = blocks
-      .map((blk) => `
-        <tr>
-          <td class="text-center mono">${escapeHtml(blk.dateSlash)}</td>
-          <td>${escapeHtml(blk.groupLabel)}</td>
-          <td class="text-center">${blk.pendingByType.INSTANT || '-'}</td>
-          <td class="text-center">${blk.pendingByType['SAME DAY'] || '-'}</td>
-          <td class="text-center">${blk.pendingByType.REGULER || '-'}</td>
-          <td class="text-center">${blk.pendingRts.done || '-'}</td>
-          <td class="text-center">${blk.pendingRts.pending || '-'}</td>
-          <td class="text-center">${blk.pendingByWh.JKT || '-'}</td>
-          <td class="text-center">${blk.pendingByWh.SBY || '-'}</td>
-          <td class="text-center font-bold">${blk.pendingOrders.length}</td>
-        </tr>`)
-      .join('');
+    const invoiceSections = types.slice(0, 2).map((type) => {
+      const rows = block.invoiceTrackerRows.filter((tracker) => tracker.deliveryCategory === type).map((tracker) => {
+        const statusCells = block.slots.map((slot, index) => {
+          const status = slot.available ? tracker.statuses[index] : null;
+          const statusClass = {
+            'on process': 'status-onprocess',
+            done: 'status-done',
+            dibatalkan: 'hdr-yellow'
+          }[status] || 'text-muted';
+          return `<td class="text-center ${statusClass}">${escapeHtml(status ?? '')}</td>`;
+        }).join('');
+        return `
+          <tr>
+            <td class="mono" title="Dibuat ${escapeHtml(tracker.createdDisplay)} · Dikirim ${escapeHtml(tracker.shippedDisplay)}">
+              ${escapeHtml(tracker.orderId)}
+            </td>
+            ${statusCells}
+          </tr>`;
+      }).join('');
+      return `
+        <div class="sheet-box">
+          <div class="sheet-box-title ${typeHeadingClass[type]}">
+            <span>${type} (${escapeHtml(block.dateShort)})</span>
+          </div>
+          <div class="table-scroll">
+            <table class="excel-table compact">
+              <thead>
+                <tr>
+                  <th class="hdr-gray">Invoice</th>
+                  ${slotHeaders}
+                </tr>
+              </thead>
+              <tbody>${rows || '<tr><td colspan="4" class="empty-cell">Tidak ada invoice yang tercatat.</td></tr>'}</tbody>
+            </table>
+          </div>
+        </div>`;
+    }).join('');
 
     const pendingGroups = types.map((type) => {
-      const rows = blocks.flatMap((block) => block.pendingOrders
+      const rows = openOrders
         .filter((order) => order.deliveryCategory === type)
         .map((order) => `
           <tr>
-            <td class="mono text-center">${escapeHtml(block.dateSlash)}</td>
-            <td>${escapeHtml(block.groupLabel)}</td>
+            <td class="mono text-center">${escapeHtml(order.dateSlash)}</td>
             <td class="mono">${escapeHtml(order.orderId)}</td>
             <td>${escapeHtml(order.warehouseName)}</td>
             <td class="text-center">${renderTypeBadge(order.deliveryCategory)}</td>
@@ -2859,202 +2709,63 @@
             <td class="text-center">${renderRtsStatusBadge(order)}</td>
             <td>${escapeHtml(order.orderStatus)}</td>
             <td>${escapeHtml(order.orderSubstatus || '-')}</td>
-          </tr>`))
+          </tr>`)
         .join('');
       return `
         <tbody>
-          <tr><th scope="rowgroup" colspan="9" class="${typeHeadingClass[type]}">${type}</th></tr>
-          ${rows || '<tr><td colspan="9" class="empty-cell">Belum ada pesanan terbuka yang tercatat.</td></tr>'}
+          <tr><th scope="rowgroup" colspan="8" class="${typeHeadingClass[type]}">${type}</th></tr>
+          ${rows || '<tr><td colspan="8" class="empty-cell">Belum ada pesanan terbuka yang tercatat.</td></tr>'}
         </tbody>`;
-    })
-      .join('');
-
-    const dailyCardsHtml = blocks
-      .filter((block) => block.slots.some((slot) => slot.available))
-      .map((block) => {
-        const typeRows = types
-          .map((type) => `<tr><td class="font-bold">${type}</td>${countCells(block, type)}</tr>`)
-          .join('');
-        const invoiceSections = types.slice(0, 2).map((type) => {
-          const rows = block.invoiceTrackerRows.filter((tracker) => tracker.deliveryCategory === type).map((tracker) => {
-            const statusCells = block.slots.map((slot, index) => {
-              const status = slot.available ? tracker.statuses[index] : null;
-              const statusClass = {
-                'on process': 'status-onprocess',
-                done: 'status-done',
-                dibatalkan: 'hdr-yellow'
-              }[status] || 'text-muted';
-              return `<td class="text-center ${statusClass}">${escapeHtml(status ?? '')}</td>`;
-            }).join('');
-            return `
-              <tr>
-                <td class="mono" title="Dibuat ${escapeHtml(tracker.createdDisplay)} · Dikirim ${escapeHtml(tracker.shippedDisplay)}">
-                  ${escapeHtml(tracker.orderId)}
-                </td>
-                ${statusCells}
-              </tr>`;
-          }).join('');
-          return `
-            <table class="excel-table compact" style="margin-top: 12px;">
-              <thead>
-                <tr><th scope="colgroup" colspan="${block.slots.length + 1}" class="${typeHeadingClass[type]}">${type}</th></tr>
-                <tr>
-                  <th class="hdr-gray">Invoice</th>
-                  ${slotHeaders(block)}
-                </tr>
-              </thead>
-              <tbody>${rows || '<tr><td colspan="4" class="empty-cell">Tidak ada invoice yang tercatat.</td></tr>'}</tbody>
-            </table>`;
-        }).join('');
-
-        return `
-        <div class="daily-gsheet-block">
-          <table class="excel-table compact">
-            <thead>
-              <tr>
-                <th rowspan="2" class="hdr-green">TYPE PENGIRIMAN</th>
-                <th colspan="${block.slots.length}" class="text-center hdr-green">${escapeHtml(block.dateLabel)}</th>
-              </tr>
-              <tr>${slotHeaders(block)}</tr>
-            </thead>
-            <tbody>${typeRows}</tbody>
-          </table>
-
-          ${invoiceSections}
-        </div>`;
-      })
-      .join('');
-    const cutoffLabel = data.tiktokCutoffLabel
-      ? `${escapeHtml(data.tiktokCutoffLabel)} WIB`
-      : 'Belum diketahui';
+    }).join('');
 
     container.innerHTML = `
       <div class="panel-toolbar">
         <div class="toolbar-left">
           <span class="sheet-tag">Sheet 2 · ${escapeHtml(cfg.backlogSheetName)}</span>
-          <span class="hint-text">${TIKTOK_TOMORROW_REMINDER}</span>
         </div>
         <div class="toolbar-right">
           <label class="checkbox-inline" title="Ikut tampilkan pesanan Instant dan Same Day yang selesai di antara dua jam pengecekan">
             <input type="checkbox" id="chkInterSlotDone" ${state.includeInterSlotDone ? 'checked' : ''} />
             Tampilkan Instant/SD selesai di sela jam
           </label>
-          <button type="button" class="btn-secondary" id="btnCopyTiktokTop">${UI_ICONS.copy}<span>Salin Tabel Ringkasan (TSV)</span></button>
-        </div>
-      </div>
-
-      <div class="info-explain-box">
-        <div class="info-explain-row">
-          <span>Brand: <strong>${escapeHtml(data.activeBrandLabel)}</strong></span>
-          <span>Tanggal Hari Ini (WIB): <strong>${escapeHtml(data.todayWibFullId)}</strong></span>
-          <span>Update File: <strong>${escapeHtml(data.latestExportLabel)} WIB</strong></span>
-          <span>Batas Checkpoint: <strong>${cutoffLabel}</strong></span>
-        </div>
-        <div class="info-explain-row">
-          <span><strong>Backlog (H-2 &amp; H-1):</strong> ${escapeHtml(blocks[0].dateSlash)} &amp; ${escapeHtml(blocks[1].dateSlash)} (<strong>${blSum.total}</strong> pesanan terbuka · Instant ${blSum.INSTANT}, Same Day ${blSum['SAME DAY']}, Reguler ${blSum.REGULER} · Sudah RTS ${blSum.rtsDone} / Belum RTS ${blSum.rtsPending})</span>
-        </div>
-        <div class="info-explain-row">
-          <span><strong>Pesanan Hari Ini (Reminder):</strong> ${escapeHtml(blocks[2].dateSlash)} (<strong>${tdSum.total}</strong> pesanan terbuka · Instant ${tdSum.INSTANT}, Same Day ${tdSum['SAME DAY']}, Reguler ${tdSum.REGULER} · Sudah RTS ${tdSum.rtsDone} / Belum RTS ${tdSum.rtsPending}) · <strong>Reminder Besok:</strong> ${escapeHtml(blocks[3].dateSlash)}</span>
+          <button type="button" class="btn-secondary" id="btnCopyTiktokTop">${UI_ICONS.copy}<span>Salin Tabel (TSV)</span></button>
         </div>
       </div>
 
       <div class="sheet-box" style="margin-bottom: 18px;">
-        <div class="sheet-box-title green-hdr">
-          <span>Ringkasan Multi-Hari ${escapeHtml(cfg.backlogSheetName)} (${escapeHtml(blocks[0].dateShort)} – ${escapeHtml(blocks[blocks.length - 1].dateShort)})</span>
-          <small>Jam pengecekan WIB · termasuk carryover belum terkirim</small>
-        </div>
         <div class="table-scroll">
           <table class="excel-table">
             <thead>
               <tr>
                 <th rowspan="2" class="hdr-green" style="min-width:165px">TYPE PENGIRIMAN</th>
-                ${topDateCols}
+                <th colspan="${block.slots.length}" class="text-center hdr-green">${escapeHtml(block.dateLabel)}</th>
               </tr>
-              <tr>${topSlotCols}</tr>
+              <tr>${slotHeaders}</tr>
             </thead>
             <tbody>
               ${topBodyRows}
-              <tr class="sum-row"><th scope="row">Sisa saat ekspor</th>${pendingCells}</tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="sheet-box" style="margin-bottom: 18px;">
-        <div class="sheet-box-title yellow-hdr">
-          <span>Detail Backlog, Pesanan Hari Ini &amp; Status RTS per Tanggal (WIB)</span>
-          <small>Rincian pesanan terbuka saat ekspor</small>
-        </div>
-        <div class="table-scroll">
-          <table class="excel-table">
-            <thead>
-              <tr class="hdr-gray">
-                <th class="text-center">Tanggal</th>
-                <th>Kelompok / Keterangan</th>
-                <th class="text-center hdr-cyan">Instant</th>
-                <th class="text-center hdr-yellow">Same Day</th>
-                <th class="text-center">Reguler</th>
-                <th class="text-center hdr-green">Sudah RTS</th>
-                <th class="text-center hdr-yellow">Belum RTS</th>
-                <th class="text-center">JKT</th>
-                <th class="text-center">SBY</th>
-                <th class="text-center hdr-green">Total Terbuka</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${detailSummaryRows}
-              <tr class="subtotal-row">
-                <td class="text-center">Subtotal</td>
-                <td>Total Backlog (${escapeHtml(blocks[0].dateShort)} &amp; ${escapeHtml(blocks[1].dateShort)})</td>
-                <td class="text-center">${blSum.INSTANT}</td>
-                <td class="text-center">${blSum['SAME DAY']}</td>
-                <td class="text-center">${blSum.REGULER}</td>
-                <td class="text-center">${blSum.rtsDone}</td>
-                <td class="text-center">${blSum.rtsPending}</td>
-                <td class="text-center">${blSum.JKT}</td>
-                <td class="text-center">${blSum.SBY}</td>
-                <td class="text-center">${blSum.total}</td>
-              </tr>
-              <tr class="subtotal-row">
-                <td class="text-center">Hari Ini</td>
-                <td>Total Pesanan Hari Ini (${escapeHtml(blocks[2].dateSlash)})</td>
-                <td class="text-center">${tdSum.INSTANT}</td>
-                <td class="text-center">${tdSum['SAME DAY']}</td>
-                <td class="text-center">${tdSum.REGULER}</td>
-                <td class="text-center">${tdSum.rtsDone}</td>
-                <td class="text-center">${tdSum.rtsPending}</td>
-                <td class="text-center">${tdSum.JKT}</td>
-                <td class="text-center">${tdSum.SBY}</td>
-                <td class="text-center">${tdSum.total}</td>
-              </tr>
               <tr class="sum-row">
-                <td class="text-center font-bold">Grand Total</td>
-                <td class="font-bold">Total Semua Pesanan Terbuka (H-2 s/d H+1)</td>
-                <td class="text-center font-bold">${allSum.INSTANT}</td>
-                <td class="text-center font-bold">${allSum['SAME DAY']}</td>
-                <td class="text-center font-bold">${allSum.REGULER}</td>
-                <td class="text-center font-bold">${allSum.rtsDone}</td>
-                <td class="text-center font-bold">${allSum.rtsPending}</td>
-                <td class="text-center font-bold">${allSum.JKT}</td>
-                <td class="text-center font-bold">${allSum.SBY}</td>
-                <td class="text-center font-bold cell-grand-total">${allSum.total}</td>
+                <th scope="row">Sisa saat ekspor</th>
+                <td colspan="${block.slots.length}" class="text-center font-bold">${openOrders.length}</td>
               </tr>
             </tbody>
           </table>
         </div>
       </div>
 
-      <div class="sheet-box" style="margin-bottom: 18px;">
+      <div class="split-sheet-grid" style="margin-bottom: 18px;">
+        ${invoiceSections}
+      </div>
+
+      <div class="sheet-box">
         <div class="sheet-box-title green-hdr">
-          <span>Detail Pesanan Terbuka Saat Ekspor (Backlog &amp; Pesanan Hari Ini)</span>
-          <small>Lengkap dengan RTS Time &amp; Status RTS</small>
+          <span>Detail Pesanan Terbuka (${openOrders.length})</span>
         </div>
         <div class="table-scroll">
           <table class="excel-table">
             <thead>
               <tr class="hdr-gray">
                 <th class="text-center">Tanggal</th>
-                <th>Kelompok</th>
                 <th>Invoice</th>
                 <th>Gudang</th>
                 <th class="text-center">Tipe</th>
@@ -3066,15 +2777,6 @@
             </thead>
             ${pendingGroups}
           </table>
-        </div>
-      </div>
-
-      <div class="sheet-box">
-        <div class="sheet-box-title yellow-hdr">
-          <span>Riwayat pengecekan Instant dan Same Day</span>
-        </div>
-        <div class="daily-blocks-grid" style="grid-template-columns: minmax(0, 1fr);">
-          ${dailyCardsHtml || '<p class="hint-text">Belum ada riwayat pengecekan.</p>'}
         </div>
       </div>
     `;
@@ -3236,7 +2938,7 @@
     if (btnDownloadLabel && btnDownloadLabel.textContent !== nextFilename) {
       btnDownloadLabel.textContent = nextFilename;
     }
-    if (state.activeTab === 'backlog-tiktok' && state.computed.tiktokDailyBlocks[2].dateKey !== today) {
+    if (state.activeTab === 'backlog-tiktok' && state.computed.tiktokDailyBlocks[0]?.dateKey !== today) {
       renderActiveTabContent(computeBacklogData());
     }
   }

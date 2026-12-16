@@ -472,6 +472,110 @@ export async function createWorkbook(po, mappedItems, taxRate = 0.11, namespace)
   return workbook;
 }
 
+/** Bangun file template Excel Master Price & Barang yang 100% terbaca oleh Auto PO. */
+export async function createMasterTemplateWorkbook(namespace) {
+  const ExcelJS = excel(namespace);
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Backlog Marketting — Auto PO';
+
+  const ws = wb.addWorksheet('Master Barang', { views: [{ state: 'frozen', ySplit: 1 }] });
+  ws.columns = [
+    { header: 'Barcode', key: 'barcode', width: 20 },
+    { header: 'SKU BI', key: 'sku', width: 18 },
+    { header: 'Nama BI', key: 'name', width: 44 },
+    { header: 'Harga BI', key: 'price', width: 16 },
+    { header: 'Inner master', key: 'innerMaster', width: 15 },
+    { header: 'Stok BASE Cakung', key: 'stockCakung', width: 18 },
+    { header: 'Stok BASE Utama', key: 'stockUtama', width: 18 },
+    { header: 'Stok BASE OM', key: 'stockOm', width: 16 },
+    { header: 'Catatan stok', key: 'stockNote', width: 34 }
+  ];
+
+  ws.addRow({
+    barcode: '8990000000011',
+    sku: 'SKU-CONTOH-01',
+    name: 'Produk Contoh Alpha 100ml',
+    price: 9000,
+    innerMaster: 24,
+    stockCakung: 240,
+    stockUtama: 0,
+    stockOm: 0,
+    stockNote: 'Baris contoh — ganti dengan data asli'
+  });
+  ws.addRow({
+    barcode: '8990000000028',
+    sku: 'SKU-CONTOH-02',
+    name: 'Produk Contoh Beta 250ml',
+    price: 11250,
+    innerMaster: 12,
+    stockCakung: 120,
+    stockUtama: 48,
+    stockOm: 0,
+    stockNote: 'Baris contoh — ganti dengan data asli'
+  });
+
+  ws.getColumn('A').numFmt = '@';
+  ws.getColumn('B').numFmt = '@';
+  ws.getColumn('D').numFmt = '#,##0.00';
+  ws.getColumn('E').numFmt = '#,##0';
+  ws.getColumn('F').numFmt = '#,##0';
+  ws.getColumn('G').numFmt = '#,##0';
+  ws.getColumn('H').numFmt = '#,##0';
+
+  ws.getRow(1).height = 30;
+  ws.getRow(1).eachCell((cell, colNumber) => {
+    cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = fill(colNumber <= 4 ? 'FF38761D' : 'FF53625A');
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  });
+  for (let r = 2; r <= 3; r++) {
+    ws.getRow(r).height = 24;
+    ws.getRow(r).eachCell((cell) => {
+      cell.font = { name: 'Arial', size: 10 };
+      cell.alignment = { vertical: 'middle' };
+    });
+  }
+  ws.autoFilter = 'A1:I3';
+
+  const guide = wb.addWorksheet('Panduan Pengisian');
+  guide.columns = [
+    { header: 'Nama Kolom (Sheet Master Barang)', width: 28 },
+    { header: 'Status', width: 12 },
+    { header: 'Format Data', width: 26 },
+    { header: 'Keterangan & Contoh', width: 58 }
+  ];
+  const guideRows = [
+    ['Barcode', 'WAJIB', 'Teks (8-14 digit)', 'Samakan persis dengan barcode produk pada PDF PO. Contoh: 8992772123068'],
+    ['SKU BI', 'WAJIB', 'Teks', 'Kode SKU internal BI / distributor. Contoh: 29/01010101A'],
+    ['Nama BI', 'WAJIB', 'Teks', 'Nama barang sesuai master BI. Contoh: Plossa Eucalyptus 10ml'],
+    ['Harga BI', 'WAJIB', 'Angka (ex-PPN / PCS)', 'Harga jual per PCS sebelum pajak (tanpa "Rp"). Contoh: 14805'],
+    ['Inner master', 'Opsional', 'Angka bulat', 'Isi PCS per karton (untuk konversi stok PCS <-> Karton). Contoh: 48'],
+    ['Stok BASE Cakung', 'Opsional', 'Angka', 'Jumlah stok gudang Cakung (default dibaca PCS, bisa diganti Karton di UI)'],
+    ['Stok BASE Utama', 'Opsional', 'Angka', 'Jumlah stok gudang Utama (kosongkan jika tidak dipakai)'],
+    ['Stok BASE OM', 'Opsional', 'Angka', 'Jumlah stok gudang OM (kosongkan jika tidak dipakai)'],
+    ['Catatan stok', 'Opsional', 'Teks', 'Catatan tambahan per produk (kosongkan jika tidak ada)']
+  ];
+  guideRows.forEach((r) => guide.addRow(r));
+  guide.addRow([]);
+  guide.addRow(['Catatan Kompatibilitas', '', '', 'Selain template ini, sistem juga langsung membaca file Master asli Borwita (sheet Master Barang + Master Price + Master Bundling) dan Price List Kino (BARCODE, KODE BI, NAMA BRG, PRICE PCS ex tax, ISI/CRT).']);
+
+  guide.getRow(1).height = 28;
+  guide.getRow(1).eachCell((cell) => {
+    cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = fill('FF305F4F');
+    cell.alignment = { horizontal: 'center', vertical: 'middle' };
+  });
+  for (let r = 2; r <= guide.rowCount; r++) {
+    guide.getRow(r).height = 24;
+    guide.getRow(r).eachCell((cell, colNumber) => {
+      cell.font = { name: 'Arial', size: 10, bold: colNumber === 2 && cell.value === 'WAJIB' };
+      cell.alignment = { vertical: 'middle', wrapText: true };
+    });
+  }
+
+  return wb;
+}
+
 function cellValue(cell) {
   const value = cell.value;
   if (value && typeof value === 'object') {
@@ -515,22 +619,46 @@ export async function readMasterWorkbook(buffer, namespace) {
       }
     }
     if (text(get(sheet, 1, 1)).toLowerCase() === 'barcode' && text(get(sheet, 1, 2)).toLowerCase() === 'sku bi') {
+      const hdrIndex = {};
+      for (let c = 1; c <= Math.min(25, sheet.columnCount); c++) {
+        const h = text(get(sheet, 1, c)).toLowerCase().replace(/\s+/g, ' ');
+        if (h && !hdrIndex[h]) hdrIndex[h] = c;
+      }
+      const cBarcode = hdrIndex['barcode'] || 1;
+      const cSku = hdrIndex['sku bi'] || 2;
+      const cName = hdrIndex['nama bi'] || 3;
+      const cPrice = hdrIndex['harga bi'] || 4;
+      const cInner = hdrIndex['inner master'] || 0;
+      const cCakung = hdrIndex['stok base cakung'] || 0;
+      const cUtama = hdrIndex['stok base utama'] || 0;
+      const cOm = hdrIndex['stok base om'] || 0;
+      const cBundle = hdrIndex['stok bundle cakung'] || 0;
+      const cBundle80 = hdrIndex['stok bundle 80%'] || 0;
+      const cNote = hdrIndex['catatan stok'] || 0;
+      const cEcm = hdrIndex['harga ecm sumber'] || 0;
+      const cSelPrice = hdrIndex['harga dipakai'] || 0;
+      const cRawBc = hdrIndex['alias barcode master'] || 0;
+
       for (let r = 2; r <= sheet.rowCount; r++) {
-        if (text(get(sheet, r, 1)) === 'Sumber master') break;
-        if (text(get(sheet, r, 1))) {
-          add(get(sheet, r, 1), get(sheet, r, 2), get(sheet, r, 3), get(sheet, r, 4), `${sheet.name} baris ${r}`, {
-            innerMaster: optionalNumber(get(sheet, r, 6)),
-            stockCakung: optionalNumber(get(sheet, r, 7)),
-            stockUtama: optionalNumber(get(sheet, r, 8)),
-            stockOm: optionalNumber(get(sheet, r, 9)),
-            stockBundle: optionalNumber(get(sheet, r, 10)),
-            stockBundle80: optionalNumber(get(sheet, r, 11)),
-            stockNote: text(get(sheet, r, 12)),
-            ecmPrice: optionalNumber(get(sheet, r, 13)),
-            selectedPrice: optionalNumber(get(sheet, r, 14)),
-            rawBarcode: text(get(sheet, r, 15))
-          });
-        }
+        if (text(get(sheet, r, cBarcode)) === 'Sumber master') break;
+        const bcVal = text(get(sheet, r, cBarcode));
+        if (!bcVal) continue;
+        const rawP = get(sheet, r, cPrice);
+        const parsedP = typeof rawP === 'number'
+          ? rawP
+          : (typeof rawP === 'string' && rawP.trim() ? Number(rawP.replace(/Rp\s*/gi, '').replace(/\./g, '').replace(/,/g, '.').trim()) : NaN);
+        add(bcVal, get(sheet, r, cSku), get(sheet, r, cName), parsedP, `${sheet.name} baris ${r}`, {
+          innerMaster: cInner ? optionalNumber(get(sheet, r, cInner)) : null,
+          stockCakung: cCakung ? optionalNumber(get(sheet, r, cCakung)) : null,
+          stockUtama: cUtama ? optionalNumber(get(sheet, r, cUtama)) : null,
+          stockOm: cOm ? optionalNumber(get(sheet, r, cOm)) : null,
+          stockBundle: cBundle ? optionalNumber(get(sheet, r, cBundle)) : null,
+          stockBundle80: cBundle80 ? optionalNumber(get(sheet, r, cBundle80)) : null,
+          stockNote: cNote ? text(get(sheet, r, cNote)) : '',
+          ecmPrice: cEcm ? optionalNumber(get(sheet, r, cEcm)) : parsedP,
+          selectedPrice: cSelPrice ? optionalNumber(get(sheet, r, cSelPrice)) : null,
+          rawBarcode: cRawBc ? text(get(sheet, r, cRawBc)) : bcVal
+        });
       }
     }
 

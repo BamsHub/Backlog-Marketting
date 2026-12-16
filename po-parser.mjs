@@ -675,6 +675,331 @@ function parseAstro(pages) {
   };
 }
 
+const ID_MARKETPLACE_PATTERNS = [
+  { name: 'GrabMart', re: /\bgrab\s*mart\b|\bpt\.?\s*grab\s+teknologi\b|\bgrab\s+indonesia\b|\bgrabfood\b/i },
+  { name: 'Gojek', re: /\bgojek\b|\bgomart\b|\bpt\.?\s*aplikasi\s+karya\s+anak\s+bangsa\b|\bgo\s*to\s*gojek\b/i },
+  { name: 'Shopee', re: /\bshopee\b|\bpt\.?\s*shopee\s+international\b/i },
+  { name: 'Tokopedia', re: /\btokopedia\b|\bdilayani\s+tokopedia\b|\bpt\.?\s*tokopedia\b/i },
+  { name: 'TikTok Shop', re: /\btiktok\s*shop\b|\btiktok\b/i },
+  { name: 'Blibli', re: /\bblibli\b|\bblibli\s*mart\b|\bpt\.?\s*global\s+digital\s+niaga\b/i },
+  { name: 'Lazada', re: /\blazada\b|\blazmart\b|\bpt\.?\s*ecart\s+webportal\b/i },
+  { name: 'Alfamart', re: /\balfamart\b|\balfamidi\b|\bsumber\s+alfaria\s+trijaya\b|\bmidi\s+utama\b/i },
+  { name: 'Indomaret', re: /\bindomaret\b|\bindomarco\s+prismatama\b/i },
+  { name: 'Super Indo', re: /\bsuper\s*indo\b|\blion\s+super\s+indo\b/i },
+  { name: 'Transmart', re: /\btransmart\b|\btrans\s+retail\b|\bcarrefour\b/i },
+  { name: 'Ranch Market', re: /\branch\s+market\b|\bfarmers\s+market\b|\bsupra\s+boga\s+lestari\b/i },
+  { name: 'Sociolla', re: /\bsociolla\b|\bsocial\s+bella\b/i },
+  { name: 'HappyFresh', re: /\bhappy\s*fresh\b/i },
+  { name: 'Watsons', re: /\bwatsons\b|\bduta\s+intidaya\b/i },
+  { name: 'Guardian', re: /\bguardian\b|\bhero\s+supermarket\b/i },
+  { name: 'Zalora', re: /\bzalora\b|\bfashion\s+eservices\b/i }
+];
+
+function detectIndonesianCustomer(docText) {
+  for (const entry of ID_MARKETPLACE_PATTERNS) {
+    if (entry.re.test(docText)) return entry.name;
+  }
+  return 'Marketplace PO';
+}
+
+function parseSmartDate(str) {
+  if (!str) return '';
+  const iso = str.match(/\b(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})\b/);
+  if (iso) return `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`;
+  const idDate = parseIndonesianDate(str);
+  if (idDate) return idDate;
+  const dmy = str.match(/\b(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})\b/);
+  if (dmy) {
+    const a = Number(dmy[1]);
+    const b = Number(dmy[2]);
+    const y = Number(dmy[3]);
+    if (b >= 1 && b <= 12 && a >= 1 && a <= 31) return `${y}-${String(b).padStart(2, '0')}-${String(a).padStart(2, '0')}`;
+    if (a >= 1 && a <= 12 && b >= 1 && b <= 31) return `${y}-${String(a).padStart(2, '0')}-${String(b).padStart(2, '0')}`;
+  }
+  return '';
+}
+
+function parseSmartMoney(raw) {
+  if (!raw) return NaN;
+  const cleaned = String(raw).replace(/IDR|Rp\.?\s*/gi, '').replace(/\s+/g, '').trim();
+  if (!cleaned) return NaN;
+  // Format 1.250.000,50 (ID) vs 1,250,000.50 (EN)
+  if (/^\d{1,3}(?:\.\d{3})+(?:,\d{1,4})?$/.test(cleaned)) {
+    return Number(cleaned.replace(/\./g, '').replace(',', '.'));
+  }
+  if (/^\d{1,3}(?:,\d{3})+(?:\.\d{1,4})?$/.test(cleaned)) {
+    return Number(cleaned.replace(/,/g, ''));
+  }
+  if (/^\d+,\d{1,2}$/.test(cleaned)) {
+    return Number(cleaned.replace(',', '.'));
+  }
+  if (/^\d+(?:\.\d+)?$/.test(cleaned)) {
+    return Number(cleaned);
+  }
+  return NaN;
+}
+
+function groupIntoVisualLines(items, yTol = 4) {
+  const sorted = [...items].sort((a, b) => (Math.abs(a.y - b.y) > yTol ? b.y - a.y : a.x - b.x));
+  const lines = [];
+  for (const item of sorted) {
+    const last = lines[lines.length - 1];
+    if (last && Math.abs(last.y - item.y) <= yTol) {
+      last.items.push(item);
+    } else {
+      lines.push({ y: item.y, items: [item] });
+    }
+  }
+  lines.forEach(line => {
+    line.items.sort((a, b) => a.x - b.x);
+    line.text = line.items.map(i => i.str).join(' ').replace(/\s+/g, ' ').trim();
+  });
+  return lines;
+}
+
+function parseGenericIndonesianPo(normalized) {
+  const allItems = normalized.flatMap(p => p.items);
+  const fullText = allItems.map(it => it.str).join(' ');
+  const p1Text = normalized[0].items.map(it => it.str).join(' ');
+  const customer = detectIndonesianCustomer(fullText);
+
+  const isPoLike = /purchase\s*order|\bpo\s*(?:no|number|num|#)|no\.?\s*po\b|nomor\s*po|pesanan\s*pembelian/i.test(fullText);
+  if (!isPoLike && customer === 'Marketplace PO') {
+    fail('Format PO tidak dikenali. Pastikan file adalah PDF Purchase Order asli dengan teks yang dapat dipilih (Segari, AlloFresh, Astro, Gojek/GoTo, Grab/Darkstore, Sayurbox, Shopee, Tokopedia, Blibli, Lazada, dll.).');
+  }
+
+  const poNumMatch =
+    p1Text.match(/(?:PO\s*(?:No\.?|Number|Num|#)|No\.?\s*PO|Nomor\s*PO|Order\s*No\.?)\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\-\/_]{3,35})/i) ||
+    fullText.match(/\b(PO[-_\/]?[A-Za-z0-9\-\/]{4,30})\b/i);
+  const poNumber = poNumMatch ? poNumMatch[1].replace(/[.,;:]$/, '') : `PO-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`;
+
+  const orderDateMatch =
+    p1Text.match(/(?:Order\s*Date|PO\s*Date|Tgl\.?\s*Order|Tanggal\s*(?:Order|PO|Transaksi)|Date)\s*[:]?\s*([A-Za-z0-9\s\-\/]{6,22})/i);
+  const delivDateMatch =
+    p1Text.match(/(?:Delivery\s*Date|Shipping\s*Date|ETA|Tgl\.?\s*(?:Kirim|Pengiriman)|Tanggal\s*(?:Kirim|Pengiriman)|Inbound\s*Date)\s*[:]?\s*([A-Za-z0-9\s\-\/]{6,22})/i);
+  const fallbackToday = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const transactionDate = (orderDateMatch && parseSmartDate(orderDateMatch[1])) || parseSmartDate(p1Text) || fallbackToday;
+  const deliveryDate = (delivDateMatch && parseSmartDate(delivDateMatch[1])) || transactionDate;
+
+  const vendorMatch = p1Text.match(/(?:Vendor\s*Name|Nama\s*Supplier|Vendor\s*\/\s*Supplier|Supplier|Vendor|Pemasok)\s*[:]?\s*([^|\n]{3,60}?)(?:\s{2,}|Address|Alamat|Contact|Phone|Telp|Order|PO\s|Delivery|Date|Ship\s*to|$)/i);
+  const supplier = vendorMatch ? vendorMatch[1].trim() : 'Vendor / Distributor';
+
+  // Deteksi tabel barang per halaman dengan posisi kolom header
+  const HEADER_PATTERNS = {
+    barcode: /\b(?:barcode|ean|upc|gtin)\b/i,
+    sku: /\b(?:sku|kode\s*(?:barang|produk|item)?|item\s*(?:code|id)|article|product\s*code)\b/i,
+    name: /\b(?:nama\s*(?:barang|produk|item)|description|product\s*name|item\s*name|uraian|barang|produk)\b/i,
+    qty: /\b(?:qty|quantity|jumlah|order\s*qty|pcs)\b/i,
+    unit: /\b(?:uom|unit|satuan)\b/i,
+    inner: /\b(?:inner|isi|pack\s*size|pcs\s*\/\s*ctn)\b/i,
+    price: /\b(?:unit\s*price|harga\s*(?:satuan|barang)?|price|rate)\b/i,
+    subtotal: /\b(?:subtotal|sub\s*total|amount|total\s*(?:harga|price|nilai)?|nilai)\b/i
+  };
+
+  const FOOTER_RE = /^(?:sub\s*total|subtotal|grand\s*total|total\s*(?:harga|price|amount|po|pembayaran|\(rp\))|dpp\b|ppn\b|vat\b|tax(?:es)?\b|discount\b|diskon\b|terbilang\b|amount\s*in\s*word|remark|notes?\b|catatan\b|term\s*&|syarat\s*&|hormat\s*kami|disetujui|prepared\s*by)/i;
+
+  const items = [];
+  let colsMeta = null;
+
+  for (const page of normalized) {
+    const lines = groupIntoVisualLines(page.items, 4);
+    let inTable = false;
+
+    for (const line of lines) {
+      const lText = line.text;
+      if (!lText) continue;
+
+      // Cek apakah baris ini adalah header tabel
+      let matchedHeaderKeys = 0;
+      const detectedCols = {};
+      for (const it of line.items) {
+        for (const [key, re] of Object.entries(HEADER_PATTERNS)) {
+          if (re.test(it.str) && detectedCols[key] === undefined) {
+            detectedCols[key] = it.x;
+            matchedHeaderKeys++;
+          }
+        }
+      }
+      if (matchedHeaderKeys >= 3 && (detectedCols.price !== undefined || detectedCols.subtotal !== undefined || detectedCols.qty !== undefined)) {
+        colsMeta = detectedCols;
+        inTable = true;
+        continue;
+      }
+
+      if (!inTable && !colsMeta) continue;
+      if (FOOTER_RE.test(lText)) {
+        inTable = false;
+        continue;
+      }
+
+      // Skip baris header lanjutan di halaman berikutnya
+      if (matchedHeaderKeys >= 3) continue;
+
+      const tokens = line.items.map(i => i.str);
+      const barcodeTok = tokens.find(t => /^\d{8,14}(?:\/\d{8,14})*$/.test(t.replace(/\s+/g, '')));
+      const moneyCandidates = [];
+      for (const it of line.items) {
+        const clean = it.str.replace(/IDR|Rp\.?\s*/gi, '').trim();
+        if (!clean || /^\d{8,14}$/.test(clean)) continue; // jangan anggap barcode sebagai harga
+        const val = parseSmartMoney(clean);
+        if (Number.isFinite(val) && val > 0) {
+          moneyCandidates.push({ x: it.x, raw: it.str, val, hasSep: /[.,]/.test(clean) || /rp|idr/i.test(it.str) });
+        }
+      }
+
+      // Baris data produk harus punya minimal angka qty & harga/subtotal (atau barcode + angka)
+      const looksLikeItem = moneyCandidates.length >= 2 || (barcodeTok && moneyCandidates.length >= 1);
+      if (!looksLikeItem) {
+        // Jika baris lanjutan nama produk untuk item sebelumnya (tidak ada angka uang/barcode)
+        if (items.length > 0 && moneyCandidates.length === 0 && lText.length > 2 && !/^page\s*\d+/i.test(lText)) {
+          const prev = items[items.length - 1];
+          if (prev.name.length < 180) prev.name = `${prev.name} ${lText}`.trim();
+        }
+        continue;
+      }
+
+      // Pisahkan angka di sisi kanan (qty, price, subtotal)
+      const rightNums = [...moneyCandidates].sort((a, b) => a.x - b.x);
+      // Hilangkan nomor urut di kolom paling kiri (x < 65 dan integer kecil == items.length + 1)
+      if (rightNums.length >= 3 && rightNums[0].x < 70 && Number.isInteger(rightNums[0].val) && rightNums[0].val === items.length + 1 && !rightNums[0].hasSep) {
+        rightNums.shift();
+      }
+      if (rightNums.length < 2) continue;
+
+      const lastVal = rightNums[rightNums.length - 1].val;
+      const prevVal = rightNums[rightNums.length - 2].val;
+      let poQty = 0;
+      let inner = 1;
+      let rawUnitPrice = 0;
+      let rawSubtotal = 0;
+
+      if (rightNums.length >= 3) {
+        // Cari kombinasi qty * price ≈ subtotal
+        let bestCombo = null;
+        for (let qi = 0; qi < rightNums.length - 2; qi++) {
+          const q = rightNums[qi].val;
+          if (!Number.isFinite(q) || q <= 0 || q > 1000000) continue;
+          const p = prevVal;
+          const sub = lastVal;
+          if (Math.abs(q * p - sub) <= Math.max(2, sub * 0.015)) {
+            bestCombo = { q, p, sub, qIdx: qi };
+            break;
+          }
+        }
+        if (bestCombo) {
+          poQty = bestCombo.q;
+          rawUnitPrice = bestCombo.p;
+          rawSubtotal = bestCombo.sub;
+        } else {
+          poQty = rightNums[0].val;
+          rawUnitPrice = prevVal;
+          rawSubtotal = lastVal;
+          if (rawUnitPrice > 0 && Math.abs(poQty * rawUnitPrice - rawSubtotal) > Math.max(5, rawSubtotal * 0.15)) {
+            rawSubtotal = poQty * rawUnitPrice;
+          }
+        }
+      } else {
+        poQty = prevVal <= 100000 && prevVal < lastVal ? prevVal : 1;
+        rawSubtotal = lastVal;
+        rawUnitPrice = poQty > 0 ? rawSubtotal / poQty : rawSubtotal;
+      }
+
+      if (!(poQty > 0) || !(rawSubtotal > 0)) continue;
+
+      const unitTok = tokens.find(t => /^(?:pcs|pc|pack|pck|ctn|crt|box|dus|karton|bks|btl|tube|sachet|unit|ea|kg|gr)$/i.test(t.trim()));
+      const poUnit = unitTok ? unitTok.trim() : 'PCS';
+
+      // Ambil teks nama produk dari token teks non-uang, non-barcode, non-nomor-urut
+      const firstNumX = rightNums[0].x;
+      const nameParts = line.items
+        .filter(it => {
+          const s = it.str.trim();
+          if (!s) return false;
+          if (it.x >= firstNumX - 2) return false;
+          if (it.x < 65 && /^\d{1,4}\.?$/.test(s)) return false;
+          if (barcodeTok && s.replace(/\s+/g, '') === barcodeTok.replace(/\s+/g, '')) return false;
+          return true;
+        })
+        .map(it => it.str.trim());
+
+      let skuId = '';
+      if (nameParts.length >= 2 && /^[A-Z0-9][A-Z0-9\-\/_]{2,20}$/i.test(nameParts[0]) && /\d/.test(nameParts[0])) {
+        skuId = nameParts.shift();
+      }
+      const name = nameParts.join(' ').trim() || skuId || barcodeTok || `Item ${items.length + 1}`;
+      const barcode = barcodeTok ? barcodeTok.replace(/\s+/g, '') : (skuId || `ITEM-${items.length + 1}`);
+      const id = skuId || barcode;
+
+      items.push({
+        no: items.length + 1,
+        id,
+        name,
+        poQty,
+        poUnit,
+        invQty: poQty * inner,
+        invUnit: 'PCS',
+        inner,
+        barcode,
+        rawUnitPrice,
+        rawSubtotal,
+        rawPriceBasis: 'excl tax / PCS'
+      });
+    }
+  }
+
+  if (!items.length) {
+    fail(`Tabel barang pada PDF ${customer} tidak dapat dibaca. Pastikan PDF bukan hasil scan gambar dan memiliki kolom Qty, Harga, dan Subtotal yang jelas.`);
+  }
+
+  const sumRaw = items.reduce((s, it) => s + it.rawSubtotal, 0);
+  const subIdx = fullText.search(/\b(?:sub\s*total|subtotal|dpp|net\s*total)\b/i);
+  const tailText = subIdx >= 0 ? fullText.slice(subIdx) : fullText.slice(Math.max(0, fullText.length - 1200));
+
+  const subM = tailText.match(/(?:sub\s*total|subtotal|dpp|net\s*total)\s*[:]?\s*(?:IDR|Rp\.?)?\s*([\d.,]+)/i);
+  const taxM = tailText.match(/(?:ppn|vat|tax(?:es)?|pajak)\s*(?:\([^)]*\))?\s*(?:\d+(?:[.,]\d+)?%?)?\s*[:]?\s*(?:IDR|Rp\.?)?\s*([\d.,]+)/i);
+  const totM = tailText.match(/(?:grand\s*total|total\s*(?:amount|pembayaran|po|harga|nilai|\(rp\)))\s*[:]?\s*(?:IDR|Rp\.?)?\s*([\d.,]+)/i);
+
+  const parsedSub = subM ? parseSmartMoney(subM[1]) : NaN;
+  const parsedTax = taxM ? parseSmartMoney(taxM[1]) : NaN;
+  const parsedTot = totM ? parseSmartMoney(totM[1]) : NaN;
+
+  const netTotal = Number.isFinite(parsedSub) && parsedSub > 0 && Math.abs(parsedSub - sumRaw) <= Math.max(10, sumRaw * 0.05)
+    ? parsedSub
+    : sumRaw;
+  const taxAmount = Number.isFinite(parsedTax) && parsedTax >= 0 && parsedTax < netTotal
+    ? parsedTax
+    : (Number.isFinite(parsedTot) && parsedTot >= netTotal ? Math.round((parsedTot - netTotal) * 100) / 100 : 0);
+  const total = Number.isFinite(parsedTot) && parsedTot >= netTotal - 1
+    ? parsedTot
+    : Math.round((netTotal + taxAmount) * 100) / 100;
+  const taxRate = netTotal > 0 && taxAmount > 0 ? taxAmount / netTotal : 0.11;
+  const priceIncludesTax = taxAmount === 0 && (!Number.isFinite(parsedTot) || Math.abs(parsedTot - sumRaw) <= 2);
+
+  if (priceIncludesTax) {
+    for (const it of items) {
+      it.subtotal = it.rawSubtotal;
+      it.price = it.subtotal / it.poQty;
+    }
+  } else {
+    allocateTaxHelper(items, netTotal, taxAmount, total);
+  }
+
+  return {
+    customer,
+    priceIncludesTax,
+    number: poNumber,
+    transactionDate,
+    deliveryDate,
+    supplier,
+    items,
+    netTotal,
+    taxAmount,
+    taxRate,
+    total,
+    warnings: [`Dibaca menggunakan parser PO Marketplace Indonesia (${customer}). Periksa angka QTY, harga, dan pajak sebelum ekspor.`]
+  };
+}
+
 export function parsePurchaseOrder(pages) {
   const normalized = normalizePages(pages);
   const documentText = normalized.flatMap(page => page.items).map(item => item.str).join(' ');
@@ -684,5 +1009,5 @@ export function parsePurchaseOrder(pages) {
   if (/(?:PT\s+Kreasi\s+Nostra\s+Mandiri|Sayurbox)/i.test(documentText)) return parseSayurbox(pages);
   if (/(?:PT\s+GOTO\s+SOLUSI\s+NIAGA|GOTO)/i.test(documentText)) return parseGoTo(pages);
   if (/(?:PT\s+Astro\s+Technologies|Astro\s+Admin|FCFS)/i.test(documentText)) return parseAstro(pages);
-  fail('Format PO belum didukung. Format yang telah diuji: Segari, AlloFresh, Darkstore, Sayurbox, GoTo, dan Astro. Gunakan PDF asli dengan susunan kolom yang sesuai; format lain perlu ditinjau.');
+  return parseGenericIndonesianPo(normalized);
 }

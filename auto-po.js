@@ -1,5 +1,5 @@
 import { parsePurchaseOrder } from './po-parser.mjs';
-import { createWorkbook, readMasterWorkbook } from './po-workbook.mjs';
+import { createMasterTemplateWorkbook, createWorkbook, readMasterWorkbook } from './po-workbook.mjs';
 
 if (typeof Uint8Array !== 'undefined' && !Uint8Array.prototype.toHex) {
   Uint8Array.prototype.toHex = function () {
@@ -664,6 +664,30 @@ function openMappingDialog(index) {
 
 // ==================== DOWNLOAD EXCEL / ZIP ====================
 
+async function downloadMasterTemplate() {
+  if (busy) return;
+  try {
+    const wb = await createMasterTemplateWorkbook();
+    const buf = await wb.xlsx.writeBuffer();
+    const filename = 'Template_Master_Price_Barang_Auto_PO.xlsx';
+    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    setTimeout(() => {
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    }, 300);
+    showDashboardToast(`Berhasil mengunduh "${filename}"`);
+  } catch (err) {
+    notify(err.message || 'Gagal membuat template Master.', true);
+    showDashboardToast(err.message || 'Gagal membuat template Master.', true);
+  }
+}
+
 async function downloadCurrentExcel() {
   if (!po || busy) return;
   setBusy(true);
@@ -783,6 +807,9 @@ async function initAutoPo() {
       e.stopPropagation();
       masterFile?.click();
     });
+  }
+  if ($('poBtnDownloadTemplate')) {
+    $('poBtnDownloadTemplate').addEventListener('click', downloadMasterTemplate);
   }
   if ($('poBtnPickMasterInline')) {
     $('poBtnPickMasterInline').addEventListener('click', () => masterFile?.click());
