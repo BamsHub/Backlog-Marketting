@@ -158,7 +158,7 @@
       step2Title: 'Pisah TikTok & Tokped otomatis',
       step2Desc: 'Backlog 7 hari (H-7 s/d Hari Ini), jam cek 08:00/11:00/16:00 WIB, dan RTS dipisahkan otomatis per channel TikTok dan Tokped.',
       step3Title: 'Unduh rekap Excel',
-      step3Desc: 'Sheet Nomer pesanan, BACK LOG TIKTOK & BACK LOG TOKPED, rekap Backlog TikTok & Tokped per gudang, dan Invoice tersedia di satu file.',
+      step3Desc: 'Tetap 4 sheet (Nomer pesanan, BACK LOG TIKTOK & TOKPED, Backlog, dan Invoice) dengan tabel TikTok dan Tokped berdampingan.',
       refDateNote: '',
       opt2SheetLabel: '2 sheet · Pesanan dan TikTok/Tokped',
       backlogTabLabel: 'Backlog TikTok & Tokped',
@@ -2044,10 +2044,47 @@
     statusCell.alignment = { horizontal: 'center', vertical: 'middle' };
   }
 
+  function getSideBySideChannels(data) {
+    if (data.platform === 'tiktok' && Array.isArray(data.channelDatasets) && data.channelDatasets.length > 0) {
+      return data.channelDatasets;
+    }
+    return null;
+  }
+
+  function getBacklogSheetNameForData(data) {
+    const cfg = getPageConfig(data.platform);
+    if (data.platform === 'tiktok') {
+      if (data.channelFilter === 'TIKTOK') return 'BACK LOG TIKTOK';
+      if (data.channelFilter === 'TOKPED') return 'BACK LOG TOKPED';
+      return 'BACK LOG TIKTOK & TOKPED';
+    }
+    return cfg.backlogSheetName;
+  }
+
   function buildSheetNomerPesanan(wb, data, opts = {}) {
     const cfg = getPageConfig(data.platform);
     const ws = wb.addWorksheet(opts.sheetName || 'Nomer pesanan');
     ws.views = [{ state: 'frozen', ySplit: 2 }];
+
+    const channelSets = getSideBySideChannels(data);
+    const isSideBySide = Boolean(channelSets && channelSets.length > 1);
+    const blocks = channelSets
+      ? channelSets.map((ch) => ({
+          key: ch.key,
+          label: ch.label,
+          bannerFill: ch.key === 'TOKPED' ? 'FFDCE6F2' : 'FFD9EAD3',
+          nomerPesananList: ch.nomerPesananList || [],
+          ordersByType: ch.ordersByType,
+          rtsSummary: ch.rtsSummary
+        }))
+      : [{
+          key: 'SINGLE',
+          label: opts.channelLabel || cfg.masterChannelPrefix(data.activeBrandLabel),
+          bannerFill: 'FFD9EAD3',
+          nomerPesananList: data.nomerPesananList || [],
+          ordersByType: data.ordersByType,
+          rtsSummary: data.rtsSummary
+        }];
 
     function writeHeader(cell, text, color) {
       cell.value = text;
@@ -2057,301 +2094,250 @@
       cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
     }
 
-    function writeGroupBanner(rangeRef, startCell, text, color, cols) {
-      ws.mergeCells(rangeRef);
-      writeHeader(ws.getCell(startCell), text, color);
-      cols.forEach((col) => {
-        ws.getCell(`${col}1`).border = THIN_BORDER;
-        ws.getCell(`${col}1`).fill = fillSolid(color);
-      });
+    function writeGroupBanner(startCol, endCol, text, color) {
+      ws.mergeCells(1, startCol, 1, endCol);
+      writeHeader(ws.getCell(1, startCol), text, color);
+      for (let c = startCol; c <= endCol; c++) {
+        ws.getCell(1, c).border = THIN_BORDER;
+        ws.getCell(1, c).fill = fillSolid(color);
+      }
     }
 
     function writeHeaders(headers, color) {
-      headers.forEach(({ col, text }) => writeHeader(ws.getCell(`${col}2`), text, color));
-    }
-
-    const rtsAll = data.rtsSummary;
-    const rtsInst = rtsAll.byType.INSTANT;
-    const rtsSd = rtsAll.byType['SAME DAY'];
-    const rtsReg = rtsAll.byType.REGULER;
-
-    const masterTitle = `${opts.channelLabel || cfg.masterChannelPrefix(data.activeBrandLabel)} (${rtsAll.total})`;
-    const instantTitle = `Instant (${rtsInst.total})`;
-    const sameDayTitle = `Same Day (${rtsSd.total})`;
-    const regulerTitle = `Reguler (${rtsReg.total})`;
-
-    const masterHeaders = [
-      { col: 'B', text: 'Invoice' },
-      { col: 'C', text: 'Resi' },
-      { col: 'D', text: 'Warehouse' },
-      { col: 'E', text: 'Tipe Pengiriman' },
-      { col: 'F', text: 'Date' },
-      { col: 'G', text: cfg.rtsColumnLabel },
-      { col: 'H', text: 'Status RTS' }
-    ];
-    const instantHeaders = [
-      { col: 'J', text: 'Instant ID' },
-      { col: 'K', text: 'Resi' },
-      { col: 'L', text: 'Warehouse' },
-      { col: 'M', text: 'Date' },
-      { col: 'N', text: `${cfg.rtsColumnLabel} (Instant)` },
-      { col: 'O', text: 'Status RTS' }
-    ];
-    const sameDayHeaders = [
-      { col: 'Q', text: 'Same Day ID' },
-      { col: 'R', text: 'Resi' },
-      { col: 'S', text: 'Warehouse' },
-      { col: 'T', text: 'Date' },
-      { col: 'U', text: `${cfg.rtsColumnLabel} (Same Day)` },
-      { col: 'V', text: 'Status RTS' }
-    ];
-    const regulerHeaders = [
-      { col: 'X', text: 'Reguler ID' },
-      { col: 'Y', text: 'Resi' },
-      { col: 'Z', text: 'Warehouse' },
-      { col: 'AA', text: 'Date' },
-      { col: 'AB', text: `${cfg.rtsColumnLabel} (Reguler)` },
-      { col: 'AC', text: 'Status RTS' }
-    ];
-
-    writeGroupBanner('B1:H1', 'B1', masterTitle, 'FFD9EAD3', ['B', 'C', 'D', 'E', 'F', 'G', 'H']);
-    writeGroupBanner('J1:O1', 'J1', instantTitle, 'FFD0E0E3', ['J', 'K', 'L', 'M', 'N', 'O']);
-    writeGroupBanner('Q1:V1', 'Q1', sameDayTitle, 'FFFFF2CC', ['Q', 'R', 'S', 'T', 'U', 'V']);
-    writeGroupBanner('X1:AC1', 'X1', regulerTitle, 'FFEAECEF', ['X', 'Y', 'Z', 'AA', 'AB', 'AC']);
-
-    writeHeaders(masterHeaders, 'FFD9EAD3');
-    writeHeaders(instantHeaders, 'FFD0E0E3');
-    writeHeaders(sameDayHeaders, 'FFFFF2CC');
-    writeHeaders(regulerHeaders, 'FFEAECEF');
-    ws.getRow(1).height = 24;
-    ws.getRow(2).height = 22;
-
-    if (data.nomerPesananList.length === 0) {
-      ws.mergeCells('B3:H3');
-      const emptyCell = ws.getCell('B3');
-      emptyCell.value = `Tidak ada pesanan "${cfg.openStatusLabel}" pada rentang tanggal ini.`;
-      emptyCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF666666' } };
-      emptyCell.alignment = { horizontal: 'center' };
-      emptyCell.border = THIN_BORDER;
-    } else {
-      data.nomerPesananList.forEach((ord, idx) => {
-        const r = idx + 3;
-        const cInv = ws.getCell(`B${r}`);
-        cInv.value = String(ord.orderId);
-        cInv.numFmt = '@';
-        cInv.border = THIN_BORDER;
-
-        const cResi = ws.getCell(`C${r}`);
-        cResi.value = String(ord.trackingId || '');
-        cResi.numFmt = '@';
-        cResi.border = THIN_BORDER;
-
-        const cWh = ws.getCell(`D${r}`);
-        cWh.value = ord.warehouseName;
-        cWh.border = THIN_BORDER;
-
-        const cType = ws.getCell(`E${r}`);
-        cType.value = ord.deliveryCategory;
-        cType.border = THIN_BORDER;
-        cType.alignment = { horizontal: 'center' };
-        if (ord.deliveryCategory === 'INSTANT') cType.fill = fillSolid('FFD0E0E3');
-        else if (ord.deliveryCategory === 'SAME DAY') cType.fill = fillSolid('FFFFF2CC');
-
-        const cDt = ws.getCell(`F${r}`);
-        cDt.value = ord.dateSlash;
-        cDt.numFmt = '@';
-        cDt.border = THIN_BORDER;
-        cDt.alignment = { horizontal: 'center' };
-
-        writeExcelRtsCells(ws, `G${r}`, `H${r}`, ord);
-      });
+      headers.forEach(({ colIdx, text }) => writeHeader(ws.getCell(2, colIdx), text, color));
     }
 
     function writeCategoryOrders(orders, headers, label) {
       if (orders.length === 0) {
-        ws.mergeCells(`${headers[0].col}3:${headers[5].col}3`);
-        const emptyCell = ws.getCell(`${headers[0].col}3`);
+        ws.mergeCells(3, headers[0].colIdx, 3, headers[5].colIdx);
+        const emptyCell = ws.getCell(3, headers[0].colIdx);
         emptyCell.value = `Tidak ada pesanan ${label} yang belum dikirim.`;
         emptyCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF666666' } };
         emptyCell.alignment = { horizontal: 'center' };
-        headers.forEach(({ col }) => (ws.getCell(`${col}3`).border = THIN_BORDER));
+        headers.forEach(({ colIdx }) => (ws.getCell(3, colIdx).border = THIN_BORDER));
         return;
       }
       orders.forEach((order, index) => {
         const row = index + 3;
         const values = [String(order.orderId), String(order.trackingId || ''), order.warehouseName, order.dateSlash];
         values.forEach((value, idx) => {
-          const cell = ws.getCell(`${headers[idx].col}${row}`);
+          const cell = ws.getCell(row, headers[idx].colIdx);
           cell.value = value;
           cell.border = THIN_BORDER;
           if (idx === 0 || idx === 1 || idx === 3) cell.numFmt = '@';
           if (idx === 3) cell.alignment = { horizontal: 'center' };
         });
-        writeExcelRtsCells(ws, `${headers[4].col}${row}`, `${headers[5].col}${row}`, order);
+        writeExcelRtsCells(
+          ws,
+          `${colIndexToLetter(headers[4].colIdx)}${row}`,
+          `${colIndexToLetter(headers[5].colIdx)}${row}`,
+          order
+        );
       });
     }
 
-    writeCategoryOrders(data.ordersByType.INSTANT, instantHeaders, 'Instant');
-    writeCategoryOrders(data.ordersByType['SAME DAY'], sameDayHeaders, 'Same Day');
-    writeCategoryOrders(data.ordersByType.REGULER, regulerHeaders, 'Reguler');
-
     const rtsColWidth = data.platform === 'shopee' ? 28 : 21;
-    ws.columns = [
-      { width: 4 },  // A
-      { width: 24 }, // B Invoice
-      { width: 26 }, // C Resi
-      { width: 22 }, // D Warehouse
-      { width: 16 }, // E Tipe
-      { width: 13 }, // F Date
-      { width: rtsColWidth }, // G RTS Time / Atur Kirim
-      { width: 13 }, // H Status RTS
-      { width: 3 },  // I spacer
-      { width: 24 }, // J Instant ID
-      { width: 26 }, // K Resi
-      { width: 22 }, // L Warehouse
-      { width: 13 }, // M Date
-      { width: rtsColWidth }, // N RTS Time (Instant)
-      { width: 13 }, // O Status RTS
-      { width: 3 },  // P spacer
-      { width: 24 }, // Q Same Day ID
-      { width: 26 }, // R Resi
-      { width: 22 }, // S Warehouse
-      { width: 13 }, // T Date
-      { width: rtsColWidth }, // U RTS Time (Same Day)
-      { width: 13 }, // V Status RTS
-      { width: 3 },  // W spacer
-      { width: 24 }, // X Reguler ID
-      { width: 26 }, // Y Resi
-      { width: 22 }, // Z Warehouse
-      { width: 13 }, // AA Date
-      { width: rtsColWidth }, // AB RTS Time (Reguler)
-      { width: 13 }  // AC Status RTS
+    const blockColWidths = [
+      { width: 24 }, // +0 Invoice
+      { width: 26 }, // +1 Resi
+      { width: 22 }, // +2 Warehouse
+      { width: 16 }, // +3 Tipe
+      { width: 13 }, // +4 Date
+      { width: rtsColWidth }, // +5 RTS Time / Atur Kirim
+      { width: 13 }, // +6 Status RTS
+      { width: 3 },  // +7 spacer
+      { width: 24 }, // +8 Instant ID
+      { width: 26 }, // +9 Resi
+      { width: 22 }, // +10 Warehouse
+      { width: 13 }, // +11 Date
+      { width: rtsColWidth }, // +12 RTS Time (Instant)
+      { width: 13 }, // +13 Status RTS
+      { width: 3 },  // +14 spacer
+      { width: 24 }, // +15 Same Day ID
+      { width: 26 }, // +16 Resi
+      { width: 22 }, // +17 Warehouse
+      { width: 13 }, // +18 Date
+      { width: rtsColWidth }, // +19 RTS Time (Same Day)
+      { width: 13 }, // +20 Status RTS
+      { width: 3 },  // +21 spacer
+      { width: 24 }, // +22 Reguler ID
+      { width: 26 }, // +23 Resi
+      { width: 22 }, // +24 Warehouse
+      { width: 13 }, // +25 Date
+      { width: rtsColWidth }, // +26 RTS Time (Reguler)
+      { width: 13 }  // +27 Status RTS
     ];
+    const BLOCK_STRIDE = blockColWidths.length; // 28 cols per channel block
+    const CHANNEL_GAP = 2; // 2 kolom kosong pemisah TikTok & Tokped
+    const allColWidths = [{ width: 4 }]; // Col A
+
+    blocks.forEach((blk, bIdx) => {
+      if (bIdx > 0) {
+        allColWidths.push({ width: 4 }, { width: 4 });
+      }
+      allColWidths.push(...blockColWidths);
+
+      const baseCol = 2 + bIdx * (BLOCK_STRIDE + CHANNEL_GAP);
+      const rtsAll = blk.rtsSummary;
+      const rtsInst = rtsAll.byType.INSTANT;
+      const rtsSd = rtsAll.byType['SAME DAY'];
+      const rtsReg = rtsAll.byType.REGULER;
+      const chPrefix = isSideBySide ? `${blk.label} · ` : '';
+
+      const masterTitle = `${blk.label} (${rtsAll.total})`;
+      const instantTitle = `${chPrefix}Instant (${rtsInst.total})`;
+      const sameDayTitle = `${chPrefix}Same Day (${rtsSd.total})`;
+      const regulerTitle = `${chPrefix}Reguler (${rtsReg.total})`;
+
+      const masterHeaders = [
+        { colIdx: baseCol + 0, text: 'Invoice' },
+        { colIdx: baseCol + 1, text: 'Resi' },
+        { colIdx: baseCol + 2, text: 'Warehouse' },
+        { colIdx: baseCol + 3, text: 'Tipe Pengiriman' },
+        { colIdx: baseCol + 4, text: 'Date' },
+        { colIdx: baseCol + 5, text: cfg.rtsColumnLabel },
+        { colIdx: baseCol + 6, text: 'Status RTS' }
+      ];
+      const instantHeaders = [
+        { colIdx: baseCol + 8, text: 'Instant ID' },
+        { colIdx: baseCol + 9, text: 'Resi' },
+        { colIdx: baseCol + 10, text: 'Warehouse' },
+        { colIdx: baseCol + 11, text: 'Date' },
+        { colIdx: baseCol + 12, text: `${cfg.rtsColumnLabel} (Instant)` },
+        { colIdx: baseCol + 13, text: 'Status RTS' }
+      ];
+      const sameDayHeaders = [
+        { colIdx: baseCol + 15, text: 'Same Day ID' },
+        { colIdx: baseCol + 16, text: 'Resi' },
+        { colIdx: baseCol + 17, text: 'Warehouse' },
+        { colIdx: baseCol + 18, text: 'Date' },
+        { colIdx: baseCol + 19, text: `${cfg.rtsColumnLabel} (Same Day)` },
+        { colIdx: baseCol + 20, text: 'Status RTS' }
+      ];
+      const regulerHeaders = [
+        { colIdx: baseCol + 22, text: 'Reguler ID' },
+        { colIdx: baseCol + 23, text: 'Resi' },
+        { colIdx: baseCol + 24, text: 'Warehouse' },
+        { colIdx: baseCol + 25, text: 'Date' },
+        { colIdx: baseCol + 26, text: `${cfg.rtsColumnLabel} (Reguler)` },
+        { colIdx: baseCol + 27, text: 'Status RTS' }
+      ];
+
+      writeGroupBanner(baseCol + 0, baseCol + 6, masterTitle, blk.bannerFill);
+      writeGroupBanner(baseCol + 8, baseCol + 13, instantTitle, 'FFD0E0E3');
+      writeGroupBanner(baseCol + 15, baseCol + 20, sameDayTitle, 'FFFFF2CC');
+      writeGroupBanner(baseCol + 22, baseCol + 27, regulerTitle, 'FFEAECEF');
+
+      writeHeaders(masterHeaders, blk.bannerFill);
+      writeHeaders(instantHeaders, 'FFD0E0E3');
+      writeHeaders(sameDayHeaders, 'FFFFF2CC');
+      writeHeaders(regulerHeaders, 'FFEAECEF');
+
+      if (blk.nomerPesananList.length === 0) {
+        ws.mergeCells(3, baseCol + 0, 3, baseCol + 6);
+        const emptyCell = ws.getCell(3, baseCol + 0);
+        emptyCell.value = `Tidak ada pesanan "${cfg.openStatusLabel}" pada rentang tanggal ini.`;
+        emptyCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF666666' } };
+        emptyCell.alignment = { horizontal: 'center' };
+        for (let c = baseCol; c <= baseCol + 6; c++) ws.getCell(3, c).border = THIN_BORDER;
+      } else {
+        blk.nomerPesananList.forEach((ord, idx) => {
+          const r = idx + 3;
+          const cInv = ws.getCell(r, baseCol + 0);
+          cInv.value = String(ord.orderId);
+          cInv.numFmt = '@';
+          cInv.border = THIN_BORDER;
+
+          const cResi = ws.getCell(r, baseCol + 1);
+          cResi.value = String(ord.trackingId || '');
+          cResi.numFmt = '@';
+          cResi.border = THIN_BORDER;
+
+          const cWh = ws.getCell(r, baseCol + 2);
+          cWh.value = ord.warehouseName;
+          cWh.border = THIN_BORDER;
+
+          const cType = ws.getCell(r, baseCol + 3);
+          cType.value = ord.deliveryCategory;
+          cType.border = THIN_BORDER;
+          cType.alignment = { horizontal: 'center' };
+          if (ord.deliveryCategory === 'INSTANT') cType.fill = fillSolid('FFD0E0E3');
+          else if (ord.deliveryCategory === 'SAME DAY') cType.fill = fillSolid('FFFFF2CC');
+
+          const cDt = ws.getCell(r, baseCol + 4);
+          cDt.value = ord.dateSlash;
+          cDt.numFmt = '@';
+          cDt.border = THIN_BORDER;
+          cDt.alignment = { horizontal: 'center' };
+
+          writeExcelRtsCells(
+            ws,
+            `${colIndexToLetter(baseCol + 5)}${r}`,
+            `${colIndexToLetter(baseCol + 6)}${r}`,
+            ord
+          );
+        });
+      }
+
+      writeCategoryOrders(blk.ordersByType.INSTANT, instantHeaders, 'Instant');
+      writeCategoryOrders(blk.ordersByType['SAME DAY'], sameDayHeaders, 'Same Day');
+      writeCategoryOrders(blk.ordersByType.REGULER, regulerHeaders, 'Reguler');
+    });
+
+    ws.getRow(1).height = 24;
+    ws.getRow(2).height = 22;
+    ws.columns = allColWidths;
   }
 
   function buildSheetBacklogTiktok(wb, data, opts = {}) {
     const cfg = getPageConfig(data.platform);
-    const ws = wb.addWorksheet(opts.sheetName || cfg.backlogSheetName);
+    const ws = wb.addWorksheet(opts.sheetName || getBacklogSheetNameForData(data));
     const types = ['INSTANT', 'SAME DAY', 'REGULER'];
     const typeFill = { INSTANT: 'FFD0E0E3', 'SAME DAY': 'FFFFF2CC', REGULER: 'FFEFEFEF' };
     const statusFill = { 'on process': 'FFFFF2CC', done: 'FFD9EAD3', dibatalkan: 'FFF4CCCC' };
-    const todayBlock = data.tiktokDailyBlocks[0];
-    const openOrders = data.nomerPesananList || [];
 
-    const writeSectionLabel = (row, endCol, value, fill, opts = {}) => {
-      ws.mergeCells(row, 2, row, endCol);
-      const cell = ws.getCell(row, 2);
+    const channelSets = getSideBySideChannels(data);
+    const isSideBySide = Boolean(channelSets && channelSets.length > 1);
+    const sides = channelSets
+      ? channelSets.map((ch) => ({
+          key: ch.key,
+          label: ch.label,
+          headerFill: ch.key === 'TOKPED' ? 'FFDCE6F2' : 'FFD9EAD3',
+          todayBlock: ch.tiktokDailyBlocks[0],
+          openOrders: ch.nomerPesananList || []
+        }))
+      : [{
+          key: 'SINGLE',
+          label: '',
+          headerFill: 'FFD9EAD3',
+          todayBlock: data.tiktokDailyBlocks[0],
+          openOrders: data.nomerPesananList || []
+        }];
+
+    const BLOCK_STRIDE = 9; // 9 kolom per channel (B..J / M..U)
+    const CHANNEL_GAP = 2;  // 2 kolom pemisah (K..L)
+    const sideBaseCols = sides.map((_, idx) => 2 + idx * (BLOCK_STRIDE + CHANNEL_GAP));
+
+    const writeSectionLabel = (row, baseCol, endCol, value, fill, labelOpts = {}) => {
+      ws.mergeCells(row, baseCol, row, endCol);
+      const cell = ws.getCell(row, baseCol);
       cell.value = value;
       cell.font = {
         name: 'Arial',
-        size: opts.size || 10,
-        bold: opts.bold !== undefined ? opts.bold : Boolean(fill),
-        italic: opts.italic !== undefined ? opts.italic : !fill
+        size: labelOpts.size || 10,
+        bold: labelOpts.bold !== undefined ? labelOpts.bold : Boolean(fill),
+        italic: labelOpts.italic !== undefined ? labelOpts.italic : !fill
       };
-      cell.alignment = { horizontal: opts.align || 'left', vertical: 'middle', wrapText: true };
-      for (let c = 2; c <= endCol; c++) {
+      cell.alignment = { horizontal: labelOpts.align || 'left', vertical: 'middle', wrapText: true };
+      for (let c = baseCol; c <= endCol; c++) {
         ws.getCell(row, c).border = THIN_BORDER;
         if (fill) ws.getCell(row, c).fill = fillSolid(fill);
       }
     };
 
-    // ==================== TABEL CHECKPOINT TANGGAL SEKARANG (BARIS 2-7, TANPA TEKS ATAS) ====================
-    const topStartRow = 2;
-    ws.mergeCells(`B${topStartRow}:B${topStartRow + 1}`);
-    const hdrType = ws.getCell(`B${topStartRow}`);
-    hdrType.value = 'TYPE PENGIRIMAN';
-    hdrType.font = { name: 'Arial', size: 10, bold: true };
-    hdrType.fill = fillSolid('FFD9EAD3');
-    hdrType.alignment = { horizontal: 'center', vertical: 'middle' };
-    ws.getCell(`B${topStartRow}`).border = THIN_BORDER;
-    ws.getCell(`B${topStartRow + 1}`).border = THIN_BORDER;
-
-    types.forEach((t, i) => {
-      const cell = ws.getCell(topStartRow + 2 + i, 2);
-      cell.value = t;
-      cell.font = { name: 'Arial', size: 10, bold: true };
-      cell.border = THIN_BORDER;
-    });
-
-    const startCol = 3; // C..F (8:00, 11:00, 16:00, Saat Ekspor)
-    const exportCol = startCol + todayBlock.slots.length; // F (6)
-    ws.mergeCells(topStartRow, startCol, topStartRow, exportCol);
-    const dCell = ws.getCell(topStartRow, startCol);
-    dCell.value = todayBlock.dateLabel;
-    dCell.font = { name: 'Arial', size: 10, bold: true };
-    dCell.fill = fillSolid('FFD9EAD3');
-    dCell.alignment = { horizontal: 'center', vertical: 'middle' };
-    for (let c = startCol; c <= exportCol; c++) {
-      ws.getCell(topStartRow, c).border = THIN_BORDER;
-    }
-
-    todayBlock.slots.forEach((slot, sIdx) => {
-      const col = startCol + sIdx;
-      const tCell = ws.getCell(topStartRow + 1, col);
-      tCell.value = slot.label;
-      tCell.font = { name: 'Arial', size: 10, bold: true };
-      tCell.fill = fillSolid('FFEFEFEF');
-      tCell.alignment = { horizontal: 'center', vertical: 'middle' };
-      tCell.border = THIN_BORDER;
-
-      types.forEach((tp, tIdx) => {
-        const vCell = ws.getCell(topStartRow + 2 + tIdx, col);
-        vCell.value = todayBlock.counts[tp][sIdx];
-        vCell.font = { name: 'Arial', size: 10 };
-        vCell.alignment = { horizontal: 'center', vertical: 'middle' };
-        vCell.border = THIN_BORDER;
-      });
-    });
-
-    // Kolom Saat Ekspor: 100% sinkron dengan data di Sheet Nomer pesanan
-    const expHdr = ws.getCell(topStartRow + 1, exportCol);
-    expHdr.value = 'Saat Ekspor';
-    expHdr.font = { name: 'Arial', size: 10, bold: true };
-    expHdr.fill = fillSolid('FFFFF2CC');
-    expHdr.alignment = { horizontal: 'center', vertical: 'middle' };
-    expHdr.border = THIN_BORDER;
-
-    types.forEach((tp, tIdx) => {
-      const vCell = ws.getCell(topStartRow + 2 + tIdx, exportCol);
-      vCell.value = todayBlock.openCounts[tp] || 0;
-      vCell.font = { name: 'Arial', size: 10, bold: true };
-      vCell.fill = fillSolid('FFFFF9E6');
-      vCell.alignment = { horizontal: 'center', vertical: 'middle' };
-      vCell.border = THIN_BORDER;
-    });
-
-    const pendingRow = topStartRow + 5;
-    ws.getCell(`B${pendingRow}`).value = 'Total';
-    ws.getCell(`B${pendingRow}`).font = { name: 'Arial', size: 10, bold: true };
-    ws.getCell(`B${pendingRow}`).fill = fillSolid('FFEFEFEF');
-    ws.getCell(`B${pendingRow}`).border = THIN_BORDER;
-
-    todayBlock.slots.forEach((slot, sIdx) => {
-      const col = startCol + sIdx;
-      const colLtr = colIndexToLetter(col);
-      const cell = ws.getCell(pendingRow, col);
-      if (slot.available) {
-        cell.value = { formula: `SUM(${colLtr}${topStartRow + 2}:${colLtr}${topStartRow + 4})`, result: todayBlock.slotTotals[sIdx] };
-      } else {
-        cell.value = null;
-      }
-      cell.font = { name: 'Arial', size: 10, bold: true };
-      cell.fill = fillSolid('FFEFEFEF');
-      cell.alignment = { horizontal: 'center', vertical: 'middle' };
-      cell.border = THIN_BORDER;
-    });
-
-    const expColLtr = colIndexToLetter(exportCol);
-    const pendingCell = ws.getCell(pendingRow, exportCol);
-    pendingCell.value = { formula: `SUM(${expColLtr}${topStartRow + 2}:${expColLtr}${topStartRow + 4})`, result: openOrders.length };
-    pendingCell.font = { name: 'Arial', size: 10, bold: true };
-    pendingCell.fill = fillSolid('FFE2EFDA');
-    pendingCell.alignment = { horizontal: 'center', vertical: 'middle' };
-    pendingCell.border = THIN_BORDER;
-
-    const writeDetailRow = (r, values, { header = false, invoice = false } = {}) => {
+    const writeDetailRow = (r, baseCol, values, { header = false, invoice = false } = {}) => {
       values.forEach((value, index) => {
-        const cell = ws.getCell(r, 2 + index);
+        const cell = ws.getCell(r, baseCol + index);
         const color = header ? 'FFEFEFEF' : invoice && index > 0 ? statusFill[value] : null;
         cell.value = value;
         cell.font = { name: 'Arial', size: 10, bold: header || (!invoice && index === 0) || Boolean(color) };
@@ -2362,38 +2348,17 @@
       });
     };
 
-    const rtsColWidth = data.platform === 'shopee' ? 28 : 21;
-    ws.columns = [
-      { width: 4 },  // A
-      { width: 24 }, // B
-      { width: 16 }, // C
-      { width: 16 }, // D
-      { width: 16 }, // E
-      { width: 22 }, // F
-      { width: 14 }, // G
-      { width: rtsColWidth }, // H
-      { width: 14 }, // I
-      { width: 26 }  // J
+    const makeStatusColumns = (baseCol) => [
+      [baseCol + 0, baseCol + 0, 'Tanggal'],
+      [baseCol + 1, baseCol + 2, 'Invoice'],
+      [baseCol + 3, baseCol + 4, 'Gudang'],
+      [baseCol + 5, baseCol + 5, 'Tipe'],
+      [baseCol + 6, baseCol + 6, cfg.rtsColumnLabel],
+      [baseCol + 7, baseCol + 7, 'Status RTS'],
+      [baseCol + 8, baseCol + 8, 'Status / Substatus']
     ];
 
-    let row = pendingRow + 2;
-    const slotLabels = [...todayBlock.slots.map((slot) => slot.label), 'Saat Ekspor'];
-    for (const type of types.slice(0, 2)) {
-      const trackerRows = todayBlock.invoiceTrackerRows.filter((tracker) => tracker.deliveryCategory === type);
-      writeSectionLabel(row++, exportCol, `${type} (${trackerRows.length})`, typeFill[type]);
-      writeDetailRow(row++, ['Invoice', ...slotLabels], { header: true });
-      if (trackerRows.length === 0) writeSectionLabel(row++, exportCol, 'Tidak ada invoice yang tercatat.');
-      for (const tracker of trackerRows) {
-        writeDetailRow(row++, [String(tracker.orderId), ...tracker.statuses, tracker.currentStatus], { invoice: true });
-      }
-      row++;
-    }
-
-    const statusColumns = [
-      [2, 2, 'Tanggal'], [3, 4, 'Invoice'], [5, 6, 'Gudang'],
-      [7, 7, 'Tipe'], [8, 8, cfg.rtsColumnLabel], [9, 9, 'Status RTS'], [10, 10, 'Status / Substatus']
-    ];
-    const writeStatusRow = (r, values, isHeader, orderObj) => {
+    const writeStatusRow = (r, statusColumns, values, isHeader, orderObj) => {
       const rtsTimestamp = orderObj?.rtsTs || null;
       const isReady = Boolean(orderObj?.isRtsReady || rtsTimestamp);
       const rtsLabel = orderObj?.rtsDisplayLabel || (rtsTimestamp ? rtsTimestamp.dateTimeDisplay : 'Belum RTS');
@@ -2436,89 +2401,277 @@
       });
     };
 
-    for (const type of types) {
-      writeSectionLabel(row++, 10, type, typeFill[type]);
-      writeStatusRow(row++, statusColumns.map((column) => column[2]), true, null);
-      const sectionFirstRow = row;
-      for (const order of openOrders) {
-        if (order.deliveryCategory !== type) continue;
-        const statusCombined = order.orderSubstatus
-          ? `${order.orderStatus} · ${order.orderSubstatus}`
-          : order.orderStatus;
-        writeStatusRow(row++, [
-          order.dateSlash,
-          String(order.orderId),
-          order.warehouseName,
-          order.deliveryCategory,
-          null,
-          null,
-          statusCombined
-        ], false, order);
+    // ==================== 1. TABEL CHECKPOINT TANGGAL SEKARANG (SEBELAH-SEBELAHAN) ====================
+    const topStartRow = 2;
+    const pendingRow = topStartRow + 5;
+
+    sides.forEach((side, sIdx) => {
+      const baseCol = sideBaseCols[sIdx];
+      const todayBlock = side.todayBlock;
+      const openOrders = side.openOrders;
+      const startCol = baseCol + 1; // C..F atau N..Q
+      const exportCol = startCol + todayBlock.slots.length;
+      const dateBannerText = side.label
+        ? `${side.label.toUpperCase()} · ${todayBlock.dateLabel}`
+        : todayBlock.dateLabel;
+
+      ws.mergeCells(topStartRow, baseCol, topStartRow + 1, baseCol);
+      const hdrType = ws.getCell(topStartRow, baseCol);
+      hdrType.value = 'TYPE PENGIRIMAN';
+      hdrType.font = { name: 'Arial', size: 10, bold: true };
+      hdrType.fill = fillSolid(side.headerFill);
+      hdrType.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getCell(topStartRow, baseCol).border = THIN_BORDER;
+      ws.getCell(topStartRow + 1, baseCol).border = THIN_BORDER;
+
+      types.forEach((t, i) => {
+        const cell = ws.getCell(topStartRow + 2 + i, baseCol);
+        cell.value = t;
+        cell.font = { name: 'Arial', size: 10, bold: true };
+        cell.border = THIN_BORDER;
+      });
+
+      ws.mergeCells(topStartRow, startCol, topStartRow, exportCol);
+      const dCell = ws.getCell(topStartRow, startCol);
+      dCell.value = dateBannerText;
+      dCell.font = { name: 'Arial', size: 10, bold: true };
+      dCell.fill = fillSolid(side.headerFill);
+      dCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      for (let c = startCol; c <= exportCol; c++) {
+        ws.getCell(topStartRow, c).border = THIN_BORDER;
       }
-      if (row === sectionFirstRow) writeSectionLabel(row++, 10, 'Belum ada pesanan terbuka yang tercatat.');
-      row++;
+
+      todayBlock.slots.forEach((slot, slotIdx) => {
+        const col = startCol + slotIdx;
+        const tCell = ws.getCell(topStartRow + 1, col);
+        tCell.value = slot.label;
+        tCell.font = { name: 'Arial', size: 10, bold: true };
+        tCell.fill = fillSolid('FFEFEFEF');
+        tCell.alignment = { horizontal: 'center', vertical: 'middle' };
+        tCell.border = THIN_BORDER;
+
+        types.forEach((tp, tIdx) => {
+          const vCell = ws.getCell(topStartRow + 2 + tIdx, col);
+          vCell.value = todayBlock.counts[tp][slotIdx];
+          vCell.font = { name: 'Arial', size: 10 };
+          vCell.alignment = { horizontal: 'center', vertical: 'middle' };
+          vCell.border = THIN_BORDER;
+        });
+      });
+
+      const expHdr = ws.getCell(topStartRow + 1, exportCol);
+      expHdr.value = 'Saat Ekspor';
+      expHdr.font = { name: 'Arial', size: 10, bold: true };
+      expHdr.fill = fillSolid('FFFFF2CC');
+      expHdr.alignment = { horizontal: 'center', vertical: 'middle' };
+      expHdr.border = THIN_BORDER;
+
+      types.forEach((tp, tIdx) => {
+        const vCell = ws.getCell(topStartRow + 2 + tIdx, exportCol);
+        vCell.value = todayBlock.openCounts[tp] || 0;
+        vCell.font = { name: 'Arial', size: 10, bold: true };
+        vCell.fill = fillSolid('FFFFF9E6');
+        vCell.alignment = { horizontal: 'center', vertical: 'middle' };
+        vCell.border = THIN_BORDER;
+      });
+
+      const totLabelCell = ws.getCell(pendingRow, baseCol);
+      totLabelCell.value = 'Total';
+      totLabelCell.font = { name: 'Arial', size: 10, bold: true };
+      totLabelCell.fill = fillSolid('FFEFEFEF');
+      totLabelCell.border = THIN_BORDER;
+
+      todayBlock.slots.forEach((slot, slotIdx) => {
+        const col = startCol + slotIdx;
+        const colLtr = colIndexToLetter(col);
+        const cell = ws.getCell(pendingRow, col);
+        if (slot.available) {
+          cell.value = { formula: `SUM(${colLtr}${topStartRow + 2}:${colLtr}${topStartRow + 4})`, result: todayBlock.slotTotals[slotIdx] };
+        } else {
+          cell.value = null;
+        }
+        cell.font = { name: 'Arial', size: 10, bold: true };
+        cell.fill = fillSolid('FFEFEFEF');
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        cell.border = THIN_BORDER;
+      });
+
+      const expColLtr = colIndexToLetter(exportCol);
+      const pendingCell = ws.getCell(pendingRow, exportCol);
+      pendingCell.value = { formula: `SUM(${expColLtr}${topStartRow + 2}:${expColLtr}${topStartRow + 4})`, result: openOrders.length };
+      pendingCell.font = { name: 'Arial', size: 10, bold: true };
+      pendingCell.fill = fillSolid('FFE2EFDA');
+      pendingCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      pendingCell.border = THIN_BORDER;
+    });
+
+    // ==================== 2. TRACKER INSTANT & SAME DAY (SEJAJAR KIRI-KANAN) ====================
+    let sectionStartRow = pendingRow + 2;
+    for (const type of types.slice(0, 2)) {
+      let maxNextRow = sectionStartRow;
+      sides.forEach((side, sIdx) => {
+        const baseCol = sideBaseCols[sIdx];
+        const todayBlock = side.todayBlock;
+        const exportCol = baseCol + 1 + todayBlock.slots.length;
+        const slotLabels = [...todayBlock.slots.map((slot) => slot.label), 'Saat Ekspor'];
+        const trackerRows = todayBlock.invoiceTrackerRows.filter((tracker) => tracker.deliveryCategory === type);
+        const prefix = isSideBySide ? `${side.label.toUpperCase()} · ` : '';
+
+        let r = sectionStartRow;
+        writeSectionLabel(r++, baseCol, exportCol, `${prefix}${type} (${trackerRows.length})`, typeFill[type]);
+        writeDetailRow(r++, baseCol, ['Invoice', ...slotLabels], { header: true });
+        if (trackerRows.length === 0) {
+          writeSectionLabel(r++, baseCol, exportCol, 'Tidak ada invoice yang tercatat.');
+        } else {
+          for (const tracker of trackerRows) {
+            writeDetailRow(r++, baseCol, [String(tracker.orderId), ...tracker.statuses, tracker.currentStatus], { invoice: true });
+          }
+        }
+        if (r > maxNextRow) maxNextRow = r;
+      });
+      sectionStartRow = maxNextRow + 1;
     }
+
+    // ==================== 3. DETAIL PESANAN TERBUKA (SEJAJAR KIRI-KANAN) ====================
+    for (const type of types) {
+      let maxNextRow = sectionStartRow;
+      sides.forEach((side, sIdx) => {
+        const baseCol = sideBaseCols[sIdx];
+        const endCol = baseCol + BLOCK_STRIDE - 1;
+        const statusColumns = makeStatusColumns(baseCol);
+        const prefix = isSideBySide ? `${side.label.toUpperCase()} · ` : '';
+        const matchingOrders = side.openOrders.filter((order) => order.deliveryCategory === type);
+
+        let r = sectionStartRow;
+        writeSectionLabel(r++, baseCol, endCol, `${prefix}${type} (${matchingOrders.length})`, typeFill[type]);
+        writeStatusRow(r++, statusColumns, statusColumns.map((column) => column[2]), true, null);
+        if (matchingOrders.length === 0) {
+          writeSectionLabel(r++, baseCol, endCol, 'Belum ada pesanan terbuka yang tercatat.');
+        } else {
+          for (const order of matchingOrders) {
+            const statusCombined = order.orderSubstatus
+              ? `${order.orderStatus} · ${order.orderSubstatus}`
+              : order.orderStatus;
+            writeStatusRow(r++, statusColumns, [
+              order.dateSlash,
+              String(order.orderId),
+              order.warehouseName,
+              order.deliveryCategory,
+              null,
+              null,
+              statusCombined
+            ], false, order);
+          }
+        }
+        if (r > maxNextRow) maxNextRow = r;
+      });
+      sectionStartRow = maxNextRow + 1;
+    }
+
+    const rtsColWidth = data.platform === 'shopee' ? 28 : 21;
+    const singleSideCols = [
+      { width: 24 }, // +0
+      { width: 16 }, // +1
+      { width: 16 }, // +2
+      { width: 16 }, // +3
+      { width: 22 }, // +4
+      { width: 14 }, // +5
+      { width: rtsColWidth }, // +6
+      { width: 14 }, // +7
+      { width: 26 }  // +8
+    ];
+    const allCols = [{ width: 4 }]; // Col A
+    sides.forEach((_, idx) => {
+      if (idx > 0) allCols.push({ width: 4 }, { width: 4 });
+      allCols.push(...singleSideCols);
+    });
+    ws.columns = allCols;
   }
 
   function buildSheetRekapBacklog(wb, data) {
     const cfg = getPageConfig(data.platform);
     const ws = wb.addWorksheet('Backlog');
-    const isTikTokSplit = data.platform === 'tiktok' && Array.isArray(data.channelDatasets) && data.channelDatasets.length > 0;
-    const blocks = isTikTokSplit
-      ? data.channelDatasets.flatMap((ch) => {
-          const chBrands = ch.brandSummaries && ch.brandSummaries.length > 0
-            ? ch.brandSummaries
-            : [{ brand: data.activeBrandLabel, ...ch.activeSummary }];
-          return chBrands.map((b) => ({
-            ...b,
-            channelLabel: ch.label,
-            blockTitle:
-              !b.brand || b.brand.toLowerCase() === DEFAULT_BRAND_NAME.toLowerCase()
-                ? ch.label
-                : `${ch.label} · ${b.brand}`,
-            whColHeader: (whLabel) => `${ch.label} ${whLabel}`
-          }));
-        })
-      : (data.brandSummaries.length > 0
-          ? data.brandSummaries
-          : [{ brand: data.activeBrandLabel, ...data.activeSummary }]
-        ).map((b) => ({
-          ...b,
-          blockTitle: b.brand,
-          whColHeader: (whLabel) => cfg.warehouseColLabel(b.brand, whLabel)
-        }));
     const warehouses = (data.activeWarehouses && data.activeWarehouses.length > 0)
       ? data.activeWarehouses
       : BASELINE_WAREHOUSE_KEYS.map((k) => KNOWN_WAREHOUSE_BY_KEY.get(k));
 
-    const whStartIdx = 4; // D
-    const whEndIdx = whStartIdx + warehouses.length - 1;
-    const instIdx = whEndIdx + 1;
-    const sdIdx = whEndIdx + 2;
-    const regIdx = whEndIdx + 3;
-    const rtsDoneIdx = whEndIdx + 4;
-    const rtsPendIdx = whEndIdx + 5;
-    const totalIdx = whEndIdx + 6;
+    const channelSets = getSideBySideChannels(data);
+    const isSideBySide = Boolean(channelSets && channelSets.length > 1);
+    const blockColWidth = warehouses.length + 8; // Date, Keterangan, W gudang, 3 tipe, 2 RTS, Grand Total
+    const CHANNEL_GAP = 2;
 
-    const whStartCol = colIndexToLetter(whStartIdx);
-    const whEndCol = colIndexToLetter(whEndIdx);
-    const instCol = colIndexToLetter(instIdx);
-    const sdCol = colIndexToLetter(sdIdx);
-    const regCol = colIndexToLetter(regIdx);
-    const rtsDoneCol = colIndexToLetter(rtsDoneIdx);
-    const rtsPendCol = colIndexToLetter(rtsPendIdx);
-    const totalCol = colIndexToLetter(totalIdx);
-
-    const numericColLetters = [];
-    for (let ci = whStartIdx; ci <= totalIdx; ci++) {
-      numericColLetters.push(colIndexToLetter(ci));
+    // Susun baris grup: tiap baris grup berisi 1 blok (single channel) atau 2 blok berdampingan (TikTok | Tokped)
+    let rowGroups = [];
+    if (channelSets) {
+      const perChannelBrands = channelSets.map((ch) => {
+        const chBrands = ch.brandSummaries && ch.brandSummaries.length > 0
+          ? ch.brandSummaries
+          : [{ brand: data.activeBrandLabel, ...ch.activeSummary }];
+        return chBrands.map((b) => ({
+          ...b,
+          channelKey: ch.key,
+          channelLabel: ch.label,
+          titleFill: ch.key === 'TOKPED' ? 'FFDCE6F2' : 'FFFFF2CC',
+          whHdrFill: ch.key === 'TOKPED' ? 'FFDCE6F2' : 'FFD9EAD3',
+          blockTitle:
+            !b.brand || b.brand.toLowerCase() === DEFAULT_BRAND_NAME.toLowerCase()
+              ? ch.label
+              : `${ch.label} · ${b.brand}`,
+          whColHeader: (whLabel) => `${ch.label} ${whLabel}`
+        }));
+      });
+      const brandCount = Math.max(...perChannelBrands.map((arr) => arr.length), 1);
+      for (let i = 0; i < brandCount; i++) {
+        rowGroups.push(perChannelBrands.map((arr) => arr[i]).filter(Boolean));
+      }
+    } else {
+      const singleBlocks = (data.brandSummaries.length > 0
+        ? data.brandSummaries
+        : [{ brand: data.activeBrandLabel, ...data.activeSummary }]
+      ).map((b) => ({
+        ...b,
+        titleFill: 'FFFFF2CC',
+        whHdrFill: 'FFD9EAD3',
+        blockTitle: b.brand,
+        whColHeader: (whLabel) => cfg.warehouseColLabel(b.brand, whLabel)
+      }));
+      rowGroups = singleBlocks.map((b) => [b]);
     }
 
-    let nextRow = 2;
+    const styleMergedHeader = (r1, c1, r2, c2, text, fill) => {
+      ws.mergeCells(r1, c1, r2, c2);
+      const c = ws.getCell(r1, c1);
+      c.value = text;
+      c.font = { name: 'Calibri', size: 11, bold: true };
+      c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      for (let r = r1; r <= r2; r++) {
+        for (let ci = c1; ci <= c2; ci++) {
+          ws.getCell(r, ci).fill = fillSolid(fill);
+          ws.getCell(r, ci).border = THIN_BORDER;
+        }
+      }
+    };
 
-    blocks.forEach((summary) => {
+    const writeRecapBlockAt = (summary, topRow, baseCol) => {
+      const whStartIdx = baseCol + 2;
+      const whEndIdx = whStartIdx + warehouses.length - 1;
+      const instIdx = whEndIdx + 1;
+      const sdIdx = whEndIdx + 2;
+      const regIdx = whEndIdx + 3;
+      const rtsDoneIdx = whEndIdx + 4;
+      const rtsPendIdx = whEndIdx + 5;
+      const totalIdx = whEndIdx + 6;
+
+      const whStartCol = colIndexToLetter(whStartIdx);
+      const whEndCol = colIndexToLetter(whEndIdx);
+      const totalCol = colIndexToLetter(totalIdx);
+
+      const numericColLetters = [];
+      for (let ci = whStartIdx; ci <= totalIdx; ci++) {
+        numericColLetters.push(colIndexToLetter(ci));
+      }
+
       const blockTitle = summary.blockTitle || summary.brand;
-      const topRow = nextRow;
       const hdrRow = topRow + 1;
       const startR = topRow + 2;
       const endR = startR + summary.rows.length - 1;
@@ -2526,32 +2679,19 @@
       const todayR = endR + 2;
       const sumR = endR + 3;
 
-      const styleMergedHeader = (r1, c1, r2, c2, text, fill) => {
-        ws.mergeCells(r1, c1, r2, c2);
-        const c = ws.getCell(r1, c1);
-        c.value = text;
-        c.font = { name: 'Calibri', size: 11, bold: true };
-        c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-        for (let r = r1; r <= r2; r++) {
-          for (let ci = c1; ci <= c2; ci++) {
-            ws.getCell(r, ci).fill = fillSolid(fill);
-            ws.getCell(r, ci).border = THIN_BORDER;
-          }
-        }
-      };
-
-      styleMergedHeader(topRow, 2, topRow, whEndIdx, blockTitle, 'FFFFF2CC');
+      styleMergedHeader(topRow, baseCol, topRow, whEndIdx, blockTitle, summary.titleFill || 'FFFFF2CC');
       styleMergedHeader(topRow, instIdx, topRow, regIdx, 'Rincian Tipe Pengiriman', 'FFD0E0E3');
       styleMergedHeader(topRow, rtsDoneIdx, topRow, rtsPendIdx, 'Status RTS', 'FFE2EFDA');
       styleMergedHeader(topRow, totalIdx, hdrRow, totalIdx, 'Grand Total', 'FFFFF2CC');
 
+      const whFill = summary.whHdrFill || 'FFD9EAD3';
       const subHeaders = [
-        { colIdx: 2, text: 'Date', fill: 'FFD9EAD3' },
-        { colIdx: 3, text: 'Keterangan', fill: 'FFD9EAD3' },
+        { colIdx: baseCol, text: 'Date', fill: whFill },
+        { colIdx: baseCol + 1, text: 'Keterangan', fill: whFill },
         ...warehouses.map((wh, i) => ({
           colIdx: whStartIdx + i,
           text: summary.whColHeader ? summary.whColHeader(wh.label) : cfg.warehouseColLabel(summary.brand, wh.label),
-          fill: 'FFD9EAD3'
+          fill: whFill
         })),
         { colIdx: instIdx, text: 'Instant', fill: 'FFD0E0E3' },
         { colIdx: sdIdx, text: 'Same Day', fill: 'FFFFF2CC' },
@@ -2581,14 +2721,14 @@
           if (rowFill) c.fill = fillSolid(rowFill);
         };
 
-        const cDate = ws.getCell(r, 2);
+        const cDate = ws.getCell(r, baseCol);
         cDate.value = rObj.dateSlash;
         cDate.numFmt = '@';
         cDate.border = THIN_BORDER;
         cDate.alignment = { horizontal: 'center' };
         if (rowFill) cDate.fill = fillSolid(rowFill);
 
-        const cKet = ws.getCell(r, 3);
+        const cKet = ws.getCell(r, baseCol + 1);
         cKet.value = rObj.roleLabel;
         cKet.border = THIN_BORDER;
         cKet.alignment = { horizontal: 'left' };
@@ -2613,13 +2753,13 @@
       });
 
       const writeSummaryRow = (r, label, note, formulasAndResults, fill, highlightTotalFill) => {
-        const cLabel = ws.getCell(r, 2);
+        const cLabel = ws.getCell(r, baseCol);
         cLabel.value = label;
         cLabel.font = { bold: true };
         cLabel.border = THIN_BORDER;
         if (fill) cLabel.fill = fillSolid(fill);
 
-        const cNote = ws.getCell(r, 3);
+        const cNote = ws.getCell(r, baseCol + 1);
         cNote.value = note;
         cNote.font = { italic: true, size: 10 };
         cNote.border = THIN_BORDER;
@@ -2683,14 +2823,24 @@
         'FFF4CCCC'
       );
 
-      nextRow = sumR + 2;
+      return sumR;
+    };
+
+    let nextRow = 2;
+    rowGroups.forEach((pair) => {
+      let maxSumR = nextRow;
+      pair.forEach((summary, pIdx) => {
+        const baseCol = 2 + pIdx * (blockColWidth + CHANNEL_GAP);
+        const endR = writeRecapBlockAt(summary, nextRow, baseCol);
+        if (endR > maxSumR) maxSumR = endR;
+      });
+      nextRow = maxSumR + 2;
     });
 
-    ws.columns = [
-      { width: 4 },  // A
-      { width: 18 }, // B Date / Label
-      { width: 28 }, // C Keterangan
-      ...warehouses.map((wh) => ({ width: Math.max(22, Math.min(28, 18 + wh.label.length)) })),
+    const singleBlockWidths = [
+      { width: 18 }, // Date / Label
+      { width: 28 }, // Keterangan
+      ...warehouses.map((wh) => ({ width: Math.max(20, Math.min(26, 16 + wh.label.length)) })),
       { width: 12 }, // Instant
       { width: 12 }, // Same Day
       { width: 12 }, // Reguler
@@ -2698,11 +2848,17 @@
       { width: 13 }, // Belum RTS
       { width: 15 }  // Grand Total
     ];
+    const sideCount = isSideBySide ? channelSets.length : 1;
+    const allCols = [{ width: 4 }]; // Col A
+    for (let s = 0; s < sideCount; s++) {
+      if (s > 0) allCols.push({ width: 4 }, { width: 4 });
+      allCols.push(...singleBlockWidths);
+    }
+    ws.columns = allCols;
   }
 
   function buildSheetInvoice(wb, data, opts = {}) {
     const ws = wb.addWorksheet(opts.sheetName || 'Invoice');
-    const blocks = data.invoiceBlocks || [];
     const whBannerFill = {
       JKT: 'FFD0E0E3',
       SBY: 'FFFFF2CC',
@@ -2722,88 +2878,105 @@
       'Tanggal Diterima Gudang',
       'Jam Diterima Gudang'
     ];
-    const startCol = 2; // B
-    const endCol = startCol + headers.length - 1; // I (9)
-    let row = 2;
+    const BLOCK_STRIDE = headers.length; // 8 cols
+    const CHANNEL_GAP = 2;
 
-    blocks.forEach((blk) => {
+    const channelSets = getSideBySideChannels(data);
+    const isSideBySide = Boolean(channelSets && channelSets.length > 1);
+    const sides = channelSets
+      ? channelSets.map((ch) => ({
+          key: ch.key,
+          label: ch.label,
+          blocks: ch.invoiceBlocks || []
+        }))
+      : [{
+          key: 'SINGLE',
+          label: '',
+          blocks: data.invoiceBlocks || []
+        }];
+
+    const whCount = Math.max(...sides.map((s) => s.blocks.length), 0);
+
+    const writeWarehouseInvoiceBlock = (blk, startRow, baseCol, channelPrefix) => {
+      const endCol = baseCol + BLOCK_STRIDE - 1;
       const fillHex = whBannerFill[blk.key] || 'FFD9EAD3';
       const titleSuffix = blk.rawNames.length > 0 ? ` · ${blk.rawNames.join(' / ')}` : '';
-      ws.mergeCells(row, startCol, row, endCol);
-      const titleCell = ws.getCell(row, startCol);
-      titleCell.value = `GUDANG ${blk.label.toUpperCase()}${titleSuffix} (${blk.orders.length})`;
+      let r = startRow;
+
+      ws.mergeCells(r, baseCol, r, endCol);
+      const titleCell = ws.getCell(r, baseCol);
+      titleCell.value = `${channelPrefix}GUDANG ${blk.label.toUpperCase()}${titleSuffix} (${blk.orders.length})`;
       titleCell.font = { name: 'Calibri', size: 11, bold: true };
       titleCell.alignment = { horizontal: 'left', vertical: 'middle' };
-      for (let c = startCol; c <= endCol; c++) {
-        ws.getCell(row, c).fill = fillSolid(fillHex);
-        ws.getCell(row, c).border = THIN_BORDER;
+      for (let c = baseCol; c <= endCol; c++) {
+        ws.getCell(r, c).fill = fillSolid(fillHex);
+        ws.getCell(r, c).border = THIN_BORDER;
       }
-      ws.getRow(row).height = 24;
-      row++;
+      ws.getRow(r).height = 24;
+      r++;
 
       headers.forEach((text, i) => {
-        const cell = ws.getCell(row, startCol + i);
+        const cell = ws.getCell(r, baseCol + i);
         cell.value = text;
         cell.font = { name: 'Calibri', size: 10, bold: true };
         cell.fill = fillSolid('FFEFEFEF');
         cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
         cell.border = THIN_BORDER;
       });
-      ws.getRow(row).height = 24;
-      row++;
+      ws.getRow(r).height = 24;
+      r++;
 
       if (blk.orders.length === 0) {
-        ws.mergeCells(row, startCol, row, endCol);
-        const emptyCell = ws.getCell(row, startCol);
+        ws.mergeCells(r, baseCol, r, endCol);
+        const emptyCell = ws.getCell(r, baseCol);
         emptyCell.value = `Tidak ada invoice untuk gudang ${blk.label}.`;
         emptyCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF666666' } };
         emptyCell.alignment = { horizontal: 'center', vertical: 'middle' };
-        for (let c = startCol; c <= endCol; c++) {
-          ws.getCell(row, c).border = THIN_BORDER;
+        for (let c = baseCol; c <= endCol; c++) {
+          ws.getCell(r, c).border = THIN_BORDER;
         }
-        row += 2;
-        return;
+        return r + 1;
       }
 
-      const firstDataRow = row;
+      const firstDataRow = r;
       let resiFilledCount = 0;
 
       blk.orders.forEach((ord, idx) => {
         const hasResi = Boolean(ord.trackingId && ord.trackingId !== '-');
         if (hasResi) resiFilledCount++;
 
-        const cNo = ws.getCell(row, 2);
+        const cNo = ws.getCell(r, baseCol + 0);
         cNo.value = idx + 1;
         cNo.alignment = { horizontal: 'center', vertical: 'middle' };
         cNo.font = { name: 'Calibri', size: 10 };
         cNo.border = THIN_BORDER;
 
-        const cWh = ws.getCell(row, 3);
+        const cWh = ws.getCell(r, baseCol + 1);
         cWh.value = ord.warehouseName;
         cWh.font = { name: 'Calibri', size: 10 };
         cWh.alignment = { horizontal: 'left', vertical: 'middle' };
         cWh.border = THIN_BORDER;
 
-        const cDt = ws.getCell(row, 4);
+        const cDt = ws.getCell(r, baseCol + 2);
         cDt.value = ord.dateSlash;
         cDt.numFmt = '@';
         cDt.font = { name: 'Calibri', size: 10 };
         cDt.alignment = { horizontal: 'center', vertical: 'middle' };
         cDt.border = THIN_BORDER;
 
-        const cInv = ws.getCell(row, 5);
+        const cInv = ws.getCell(r, baseCol + 3);
         cInv.value = String(ord.orderId);
         cInv.numFmt = '@';
         cInv.font = { name: 'Calibri', size: 10 };
         cInv.border = THIN_BORDER;
 
-        const cBar = ws.getCell(row, 6);
+        const cBar = ws.getCell(r, baseCol + 4);
         cBar.value = hasResi ? String(ord.trackingId) : '';
         cBar.numFmt = '@';
         cBar.font = { name: 'Calibri', size: 10 };
         cBar.border = THIN_BORDER;
 
-        const cType = ws.getCell(row, 7);
+        const cType = ws.getCell(r, baseCol + 5);
         cType.value = ord.deliveryCategory;
         cType.font = { name: 'Calibri', size: 10 };
         cType.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -2811,66 +2984,88 @@
         if (ord.deliveryCategory === 'INSTANT') cType.fill = fillSolid('FFD0E0E3');
         else if (ord.deliveryCategory === 'SAME DAY') cType.fill = fillSolid('FFFFF2CC');
 
-        // 2 kolom kosong siap isi oleh gudang saat paket/invoice diterima
-        const cRecvDate = ws.getCell(row, 8);
+        const cRecvDate = ws.getCell(r, baseCol + 6);
         cRecvDate.value = null;
         cRecvDate.numFmt = 'dd/mm/yyyy';
         cRecvDate.alignment = { horizontal: 'center', vertical: 'middle' };
         cRecvDate.border = THIN_BORDER;
 
-        const cRecvTime = ws.getCell(row, 9);
+        const cRecvTime = ws.getCell(r, baseCol + 7);
         cRecvTime.value = null;
         cRecvTime.numFmt = 'hh:mm';
         cRecvTime.alignment = { horizontal: 'center', vertical: 'middle' };
         cRecvTime.border = THIN_BORDER;
 
-        row++;
+        r++;
       });
 
-      const lastDataRow = row - 1;
-      ws.mergeCells(row, 2, row, 4);
-      const totLbl = ws.getCell(row, 2);
+      const lastDataRow = r - 1;
+      const invColLtr = colIndexToLetter(baseCol + 3);
+      const resiColLtr = colIndexToLetter(baseCol + 4);
+      const recvColLtr = colIndexToLetter(baseCol + 6);
+
+      ws.mergeCells(r, baseCol, r, baseCol + 2);
+      const totLbl = ws.getCell(r, baseCol);
       totLbl.value = `Total ${blk.label}`;
       totLbl.font = { name: 'Calibri', size: 10, bold: true };
       totLbl.alignment = { horizontal: 'left', vertical: 'middle' };
 
-      const totInv = ws.getCell(row, 5);
-      totInv.value = { formula: `COUNTA(E${firstDataRow}:E${lastDataRow})`, result: blk.orders.length };
+      const totInv = ws.getCell(r, baseCol + 3);
+      totInv.value = { formula: `COUNTA(${invColLtr}${firstDataRow}:${invColLtr}${lastDataRow})`, result: blk.orders.length };
       totInv.numFmt = '#,##0';
       totInv.font = { name: 'Calibri', size: 10, bold: true };
       totInv.alignment = { horizontal: 'center', vertical: 'middle' };
 
-      const totResi = ws.getCell(row, 6);
-      totResi.value = { formula: `COUNTIF(F${firstDataRow}:F${lastDataRow},"?*")`, result: resiFilledCount };
+      const totResi = ws.getCell(r, baseCol + 4);
+      totResi.value = { formula: `COUNTIF(${resiColLtr}${firstDataRow}:${resiColLtr}${lastDataRow},"?*")`, result: resiFilledCount };
       totResi.numFmt = '#,##0';
       totResi.font = { name: 'Calibri', size: 10, bold: true };
       totResi.alignment = { horizontal: 'center', vertical: 'middle' };
 
-      const totRecv = ws.getCell(row, 8);
-      totRecv.value = { formula: `COUNTA(H${firstDataRow}:H${lastDataRow})`, result: 0 };
+      const totRecv = ws.getCell(r, baseCol + 6);
+      totRecv.value = { formula: `COUNTA(${recvColLtr}${firstDataRow}:${recvColLtr}${lastDataRow})`, result: 0 };
       totRecv.numFmt = '#,##0';
       totRecv.font = { name: 'Calibri', size: 10, bold: true };
       totRecv.alignment = { horizontal: 'center', vertical: 'middle' };
 
-      for (let c = startCol; c <= endCol; c++) {
-        ws.getCell(row, c).fill = fillSolid('FFF4F6F2');
-        ws.getCell(row, c).border = THIN_BORDER;
+      for (let c = baseCol; c <= endCol; c++) {
+        ws.getCell(r, c).fill = fillSolid('FFF4F6F2');
+        ws.getCell(r, c).border = THIN_BORDER;
       }
 
-      row += 2;
-    });
+      return r + 1;
+    };
 
-    ws.columns = [
-      { width: 4 },  // A
-      { width: 6 },  // B No
-      { width: 22 }, // C Gudang
-      { width: 13 }, // D Tanggal
-      { width: 24 }, // E No. Invoice
-      { width: 28 }, // F Nomor Barcode (Resi)
-      { width: 15 }, // G Tipe Pengiriman
-      { width: 22 }, // H Tanggal Diterima Gudang
-      { width: 18 }  // I Jam Diterima Gudang
+    let row = 2;
+    for (let wIdx = 0; wIdx < whCount; wIdx++) {
+      let maxNextRow = row;
+      sides.forEach((side, sIdx) => {
+        const blk = side.blocks[wIdx];
+        if (!blk) return;
+        const baseCol = 2 + sIdx * (BLOCK_STRIDE + CHANNEL_GAP);
+        const prefix = side.label ? `${side.label.toUpperCase()} · ` : '';
+        const nextR = writeWarehouseInvoiceBlock(blk, row, baseCol, prefix);
+        if (nextR > maxNextRow) maxNextRow = nextR;
+      });
+      row = maxNextRow + 1;
+    }
+
+    const singleSideCols = [
+      { width: 6 },  // No
+      { width: 22 }, // Gudang
+      { width: 13 }, // Tanggal
+      { width: 24 }, // No. Invoice
+      { width: 28 }, // Nomor Barcode (Resi)
+      { width: 15 }, // Tipe Pengiriman
+      { width: 22 }, // Tanggal Diterima Gudang
+      { width: 18 }  // Jam Diterima Gudang
     ];
+    const allCols = [{ width: 4 }]; // Col A
+    sides.forEach((_, idx) => {
+      if (idx > 0) allCols.push({ width: 4 }, { width: 4 });
+      allCols.push(...singleSideCols);
+    });
+    ws.columns = allCols;
   }
 
   async function downloadExcelOutput(modeOverride) {
@@ -2892,42 +3087,12 @@
     wb.creator = 'Backlog Marketplace';
     wb.created = new Date(downloadNowMs);
 
-    const isTikTokSplit = exportData.platform === 'tiktok' && Array.isArray(exportData.channelDatasets) && exportData.channelDatasets.length > 0;
-    const makeChannelExportObj = (ch) => ({
-      ...exportData,
-      nomerPesananList: ch.nomerPesananList,
-      ordersByType: ch.ordersByType,
-      rtsSummary: ch.rtsSummary,
-      activeSummary: ch.activeSummary,
-      brandSummaries: ch.brandSummaries,
-      tiktokDailyBlocks: ch.tiktokDailyBlocks,
-      invoiceBlocks: ch.invoiceBlocks
-    });
-
-    if (isTikTokSplit) {
-      const channels = exportData.channelDatasets;
-      if (mode === '2sheet') {
-        channels.forEach((ch) => buildSheetNomerPesanan(wb, makeChannelExportObj(ch), { sheetName: ch.nomerSheetName, channelLabel: ch.label }));
-        channels.forEach((ch) => buildSheetBacklogTiktok(wb, makeChannelExportObj(ch), { sheetName: ch.backlogSheetName }));
-      } else if (mode === 'enesis_orig') {
-        buildSheetRekapBacklog(wb, exportData);
-        channels.forEach((ch) => buildSheetNomerPesanan(wb, makeChannelExportObj(ch), { sheetName: ch.nomerSheetName, channelLabel: ch.label }));
-      } else if (mode === '3sheet') {
-        channels.forEach((ch) => buildSheetNomerPesanan(wb, makeChannelExportObj(ch), { sheetName: ch.nomerSheetName, channelLabel: ch.label }));
-        channels.forEach((ch) => buildSheetBacklogTiktok(wb, makeChannelExportObj(ch), { sheetName: ch.backlogSheetName }));
-        buildSheetRekapBacklog(wb, exportData);
-      } else {
-        channels.forEach((ch) => buildSheetNomerPesanan(wb, makeChannelExportObj(ch), { sheetName: ch.nomerSheetName, channelLabel: ch.label }));
-        channels.forEach((ch) => buildSheetBacklogTiktok(wb, makeChannelExportObj(ch), { sheetName: ch.backlogSheetName }));
-        buildSheetRekapBacklog(wb, exportData);
-        channels.forEach((ch) => buildSheetInvoice(wb, makeChannelExportObj(ch), { sheetName: ch.invoiceSheetName }));
-      }
-    } else if (mode === '2sheet') {
-      // Sheet 1: Nomer pesanan, Sheet 2: BACK LOG SHOPEE/BLIBLI/LAZADA
+    if (mode === '2sheet') {
+      // 2 sheet: Nomer pesanan & BACK LOG (TikTok & Tokped berdampingan bila mode Semua)
       buildSheetNomerPesanan(wb, exportData);
       buildSheetBacklogTiktok(wb, exportData);
     } else if (mode === 'enesis_orig') {
-      // Format asli: Sheet 1 Backlog, Sheet 2 Nomer pesanan
+      // 2 sheet: Backlog & Nomer pesanan
       buildSheetRekapBacklog(wb, exportData);
       buildSheetNomerPesanan(wb, exportData);
     } else if (mode === '3sheet') {
@@ -2936,7 +3101,7 @@
       buildSheetBacklogTiktok(wb, exportData);
       buildSheetRekapBacklog(wb, exportData);
     } else {
-      // Default lengkap: 4 sheet (Nomer pesanan, BACK LOG SHOPEE/BLIBLI/LAZADA, Backlog, Invoice)
+      // Default lengkap: 4 sheet (Nomer pesanan, BACK LOG, Backlog, Invoice)
       buildSheetNomerPesanan(wb, exportData);
       buildSheetBacklogTiktok(wb, exportData);
       buildSheetRekapBacklog(wb, exportData);
@@ -2986,61 +3151,97 @@
     const data = state.computed;
     if (!data) return;
     const cfg = getPageConfig(data.platform);
-    const instantOrders = data.ordersByType.INSTANT;
-    const sameDayOrders = data.ordersByType['SAME DAY'];
-    const regulerOrders = data.ordersByType.REGULER;
-    const maxLen = Math.max(data.nomerPesananList.length, instantOrders.length, sameDayOrders.length, regulerOrders.length);
-    const rows = [
-      [
-        cfg.masterChannelPrefix(data.activeBrandLabel), '', '', '', '', '', '', '',
-        'Instant', '', '', '', '', '', '',
-        'Same Day', '', '', '', '', '', '',
-        'Reguler', '', '', '', '', ''
-      ],
-      [
+    const channelSets = getSideBySideChannels(data);
+    const isSideBySide = Boolean(channelSets && channelSets.length > 1);
+    const blocks = channelSets
+      ? channelSets.map((ch) => ({
+          label: ch.label,
+          nomerPesananList: ch.nomerPesananList || [],
+          ordersByType: ch.ordersByType
+        }))
+      : [{
+          label: cfg.masterChannelPrefix(data.activeBrandLabel),
+          nomerPesananList: data.nomerPesananList || [],
+          ordersByType: data.ordersByType
+        }];
+
+    const fmtRtsTime = (ord) => (ord ? (ord.rtsDisplayLabel || ord.rtsTs?.dateTimeDisplay || 'Belum RTS') : '');
+    const fmtRtsStatus = (ord) => (ord ? (ord.isRtsReady ? 'Sudah RTS' : 'Belum RTS') : '');
+
+    let maxLen = 0;
+    blocks.forEach((b) => {
+      maxLen = Math.max(
+        maxLen,
+        b.nomerPesananList.length,
+        b.ordersByType.INSTANT.length,
+        b.ordersByType['SAME DAY'].length,
+        b.ordersByType.REGULER.length
+      );
+    });
+
+    const row1 = [];
+    const row2 = [];
+    blocks.forEach((b, bIdx) => {
+      if (bIdx > 0) {
+        row1.push('', '');
+        row2.push('', '');
+      }
+      const pfx = isSideBySide ? `${b.label} · ` : '';
+      row1.push(
+        b.label, '', '', '', '', '', '', '',
+        `${pfx}Instant`, '', '', '', '', '', '',
+        `${pfx}Same Day`, '', '', '', '', '', '',
+        `${pfx}Reguler`, '', '', '', '', ''
+      );
+      row2.push(
         'Invoice', 'Resi', 'Warehouse', 'Tipe Pengiriman', 'Date', cfg.rtsColumnLabel, 'Status RTS', '',
         'Instant ID', 'Resi', 'Warehouse', 'Date', `${cfg.rtsColumnLabel} (Instant)`, 'Status RTS', '',
         'Same Day ID', 'Resi', 'Warehouse', 'Date', `${cfg.rtsColumnLabel} (Same Day)`, 'Status RTS', '',
         'Reguler ID', 'Resi', 'Warehouse', 'Date', `${cfg.rtsColumnLabel} (Reguler)`, 'Status RTS'
-      ]
-    ];
-    const fmtRtsTime = (ord) => (ord ? (ord.rtsDisplayLabel || ord.rtsTs?.dateTimeDisplay || 'Belum RTS') : '');
-    const fmtRtsStatus = (ord) => (ord ? (ord.isRtsReady ? 'Sudah RTS' : 'Belum RTS') : '');
+      );
+    });
+
+    const rows = [row1, row2];
     for (let i = 0; i < maxLen; i++) {
-      const m = data.nomerPesananList[i];
-      const inst = instantOrders[i];
-      const sd = sameDayOrders[i];
-      const reg = regulerOrders[i];
-      rows.push([
-        m ? `'${m.orderId}` : '',
-        m ? (m.trackingId ? `'${m.trackingId}` : '') : '',
-        m ? m.warehouseName : '',
-        m ? m.deliveryCategory : '',
-        m ? m.dateSlash : '',
-        fmtRtsTime(m),
-        fmtRtsStatus(m),
-        '',
-        inst ? `'${inst.orderId}` : '',
-        inst ? (inst.trackingId ? `'${inst.trackingId}` : '') : '',
-        inst ? inst.warehouseName : '',
-        inst ? inst.dateSlash : '',
-        fmtRtsTime(inst),
-        fmtRtsStatus(inst),
-        '',
-        sd ? `'${sd.orderId}` : '',
-        sd ? (sd.trackingId ? `'${sd.trackingId}` : '') : '',
-        sd ? sd.warehouseName : '',
-        sd ? sd.dateSlash : '',
-        fmtRtsTime(sd),
-        fmtRtsStatus(sd),
-        '',
-        reg ? `'${reg.orderId}` : '',
-        reg ? (reg.trackingId ? `'${reg.trackingId}` : '') : '',
-        reg ? reg.warehouseName : '',
-        reg ? reg.dateSlash : '',
-        fmtRtsTime(reg),
-        fmtRtsStatus(reg)
-      ]);
+      const r = [];
+      blocks.forEach((b, bIdx) => {
+        if (bIdx > 0) r.push('', '');
+        const m = b.nomerPesananList[i];
+        const inst = b.ordersByType.INSTANT[i];
+        const sd = b.ordersByType['SAME DAY'][i];
+        const reg = b.ordersByType.REGULER[i];
+        r.push(
+          m ? `'${m.orderId}` : '',
+          m ? (m.trackingId ? `'${m.trackingId}` : '') : '',
+          m ? m.warehouseName : '',
+          m ? m.deliveryCategory : '',
+          m ? m.dateSlash : '',
+          fmtRtsTime(m),
+          fmtRtsStatus(m),
+          '',
+          inst ? `'${inst.orderId}` : '',
+          inst ? (inst.trackingId ? `'${inst.trackingId}` : '') : '',
+          inst ? inst.warehouseName : '',
+          inst ? inst.dateSlash : '',
+          fmtRtsTime(inst),
+          fmtRtsStatus(inst),
+          '',
+          sd ? `'${sd.orderId}` : '',
+          sd ? (sd.trackingId ? `'${sd.trackingId}` : '') : '',
+          sd ? sd.warehouseName : '',
+          sd ? sd.dateSlash : '',
+          fmtRtsTime(sd),
+          fmtRtsStatus(sd),
+          '',
+          reg ? `'${reg.orderId}` : '',
+          reg ? (reg.trackingId ? `'${reg.trackingId}` : '') : '',
+          reg ? reg.warehouseName : '',
+          reg ? reg.dateSlash : '',
+          fmtRtsTime(reg),
+          fmtRtsStatus(reg)
+        );
+      });
+      rows.push(r);
     }
     copyTsvToClipboard(rows, 'Sheet Nomer pesanan');
   }
@@ -3048,59 +3249,123 @@
   function copyBacklogTiktokTopTsv() {
     const data = computeBacklogData();
     if (!data) return;
-    const blk = data.tiktokDailyBlocks[0];
-    const rDate = ['TYPE PENGIRIMAN', blk.dateLabel, '', '', ''];
-    const rHour = [''];
-    const rInst = ['INSTANT'];
-    const rSame = ['SAME DAY'];
-    const rReg = ['REGULER'];
-    const rTotal = ['Total'];
+    const channelSets = getSideBySideChannels(data);
+    const sides = channelSets
+      ? channelSets.map((ch) => ({ label: ch.label, blk: ch.tiktokDailyBlocks[0], total: ch.nomerPesananList.length }))
+      : [{ label: '', blk: data.tiktokDailyBlocks[0], total: data.nomerPesananList.length }];
 
-    blk.slots.forEach((s, idx) => {
-      rHour.push(s.label);
-      rInst.push(blk.counts.INSTANT[idx]);
-      rSame.push(blk.counts['SAME DAY'][idx]);
-      rReg.push(blk.counts.REGULER[idx]);
-      rTotal.push(blk.slotTotals[idx]);
+    const rDate = [];
+    const rHour = [];
+    const rInst = [];
+    const rSame = [];
+    const rReg = [];
+    const rTotal = [];
+
+    sides.forEach(({ label, blk, total }, sIdx) => {
+      if (sIdx > 0) {
+        rDate.push('', '');
+        rHour.push('', '');
+        rInst.push('', '');
+        rSame.push('', '');
+        rReg.push('', '');
+        rTotal.push('', '');
+      }
+      const title = label ? `${label.toUpperCase()} · ${blk.dateLabel}` : blk.dateLabel;
+      rDate.push('TYPE PENGIRIMAN', title, '', '', '');
+      rHour.push('');
+      rInst.push('INSTANT');
+      rSame.push('SAME DAY');
+      rReg.push('REGULER');
+      rTotal.push('Total');
+
+      blk.slots.forEach((s, idx) => {
+        rHour.push(s.label);
+        rInst.push(blk.counts.INSTANT[idx]);
+        rSame.push(blk.counts['SAME DAY'][idx]);
+        rReg.push(blk.counts.REGULER[idx]);
+        rTotal.push(blk.slotTotals[idx]);
+      });
+      rHour.push('Saat Ekspor');
+      rInst.push(blk.openCounts.INSTANT);
+      rSame.push(blk.openCounts['SAME DAY']);
+      rReg.push(blk.openCounts.REGULER);
+      rTotal.push(total);
     });
-    rHour.push('Saat Ekspor');
-    rInst.push(blk.openCounts.INSTANT);
-    rSame.push(blk.openCounts['SAME DAY']);
-    rReg.push(blk.openCounts.REGULER);
-    rTotal.push(data.nomerPesananList.length);
 
-    const cfg = getPageConfig(data.platform);
-    copyTsvToClipboard([rDate, rHour, rInst, rSame, rReg, rTotal], `Tabel ${cfg.backlogSheetName}`);
+    copyTsvToClipboard([rDate, rHour, rInst, rSame, rReg, rTotal], `Tabel ${getBacklogSheetNameForData(data)}`);
   }
 
   function copyInvoiceTsv() {
     const data = state.computed;
     if (!data) return;
-    const blocks = (data.invoiceBlocks || []).filter(
-      (b) => state.invoiceWhFilter === 'ALL' || b.key === state.invoiceWhFilter
-    );
+    const channelSets = getSideBySideChannels(data);
+    const sides = channelSets
+      ? channelSets.map((ch) => ({
+          label: ch.label,
+          blocks: (ch.invoiceBlocks || []).filter((b) => state.invoiceWhFilter === 'ALL' || b.key === state.invoiceWhFilter)
+        }))
+      : [{
+          label: '',
+          blocks: (data.invoiceBlocks || []).filter((b) => state.invoiceWhFilter === 'ALL' || b.key === state.invoiceWhFilter)
+        }];
+
+    const whCount = Math.max(...sides.map((s) => s.blocks.length), 0);
+    const emptyBlockRow = ['', '', '', '', '', '', '', ''];
+    const headerCols = [
+      'No', 'Gudang', 'Tanggal', 'No. Invoice', 'Nomor Barcode (Resi)',
+      'Tipe Pengiriman', 'Tanggal Diterima Gudang', 'Jam Diterima Gudang'
+    ];
     const rows = [];
-    blocks.forEach((blk, bIdx) => {
-      if (bIdx > 0) rows.push([]);
-      const suffix = blk.rawNames.length > 0 ? ` · ${blk.rawNames.join(' / ')}` : '';
-      rows.push([`GUDANG ${blk.label.toUpperCase()}${suffix} (${blk.orders.length})`]);
-      rows.push([
-        'No', 'Gudang', 'Tanggal', 'No. Invoice', 'Nomor Barcode (Resi)',
-        'Tipe Pengiriman', 'Tanggal Diterima Gudang', 'Jam Diterima Gudang'
-      ]);
-      blk.orders.forEach((o, i) => {
-        rows.push([
-          i + 1,
-          o.warehouseName,
-          o.dateSlash,
-          `'${o.orderId}`,
-          o.trackingId ? `'${o.trackingId}` : '',
-          o.deliveryCategory,
-          '',
-          ''
-        ]);
+
+    for (let wIdx = 0; wIdx < whCount; wIdx++) {
+      if (wIdx > 0) rows.push([]);
+      const bannerRow = [];
+      const hdrRow = [];
+      let maxOrders = 0;
+
+      sides.forEach((side, sIdx) => {
+        if (sIdx > 0) {
+          bannerRow.push('', '');
+          hdrRow.push('', '');
+        }
+        const blk = side.blocks[wIdx];
+        if (!blk) {
+          bannerRow.push(...emptyBlockRow);
+          hdrRow.push(...emptyBlockRow);
+          return;
+        }
+        const prefix = side.label ? `${side.label.toUpperCase()} · ` : '';
+        const suffix = blk.rawNames.length > 0 ? ` · ${blk.rawNames.join(' / ')}` : '';
+        bannerRow.push(`${prefix}GUDANG ${blk.label.toUpperCase()}${suffix} (${blk.orders.length})`, '', '', '', '', '', '', '');
+        hdrRow.push(...headerCols);
+        if (blk.orders.length > maxOrders) maxOrders = blk.orders.length;
       });
-    });
+      rows.push(bannerRow, hdrRow);
+
+      for (let i = 0; i < maxOrders; i++) {
+        const line = [];
+        sides.forEach((side, sIdx) => {
+          if (sIdx > 0) line.push('', '');
+          const blk = side.blocks[wIdx];
+          const o = blk && blk.orders[i];
+          if (!o) {
+            line.push(...emptyBlockRow);
+          } else {
+            line.push(
+              i + 1,
+              o.warehouseName,
+              o.dateSlash,
+              `'${o.orderId}`,
+              o.trackingId ? `'${o.trackingId}` : '',
+              o.deliveryCategory,
+              '',
+              ''
+            );
+          }
+        });
+        rows.push(line);
+      }
+    }
     copyTsvToClipboard(rows, 'Sheet Invoice');
   }
 
@@ -3483,7 +3748,8 @@
 
   function renderTabNomerPesanan(container, data) {
     const cfg = getPageConfig(data.platform);
-    const isTikTokPage = data.platform === 'tiktok';
+    const channelSets = getSideBySideChannels(data);
+    const isSideBySide = Boolean(channelSets && channelSets.length > 1);
     const q = state.searchQuery.trim().toLowerCase();
     const matchOrder = (o) =>
       !q ||
@@ -3498,37 +3764,53 @@
       (o.rtsDisplayLabel || '').toLowerCase().includes(q) ||
       o.dateSlash.includes(q);
 
-    const filteredMain = data.nomerPesananList.filter(matchOrder);
-    const filteredInstant = data.ordersByType.INSTANT.filter(matchOrder);
-    const filteredSameDay = data.ordersByType['SAME DAY'].filter(matchOrder);
-    const filteredReguler = data.ordersByType.REGULER.filter(matchOrder);
+    function renderMasterTable(titleLabel, orders, rtsStats, headerClass, colHint) {
+      const rowsHtml =
+        orders.length === 0
+          ? `<tr><td colspan="8" class="empty-cell">Tidak ada pesanan "${escapeHtml(cfg.openStatusLabel)}" pada rentang tanggal ini.</td></tr>`
+          : orders
+              .map(
+                (o, i) => `
+            <tr>
+              <td class="col-num">${i + 1}</td>
+              <td class="mono">${escapeHtml(o.orderId)}</td>
+              <td class="mono">${escapeHtml(o.trackingId || '-')}</td>
+              <td><span class="wh-badge ${whBadgeClass(o.warehouseRegion)}">${escapeHtml(o.warehouseName)}</span></td>
+              <td class="text-center">${renderTypeBadge(o.deliveryCategory)}</td>
+              <td class="text-center">${escapeHtml(o.dateSlash)}</td>
+              <td class="mono text-center">${escapeHtml(o.rtsDisplayLabel || o.rtsTs?.dateTimeDisplay || 'Belum RTS')}</td>
+              <td class="text-center">${renderRtsStatusBadge(o)}</td>
+            </tr>`
+              )
+              .join('');
 
-    const mainColSpan = isTikTokPage ? 9 : 8;
-    const mainTitleLabel = isTikTokPage
-      ? (data.channelFilter === 'TIKTOK' ? 'TikTok' : data.channelFilter === 'TOKPED' ? 'Tokped' : 'TikTok & Tokped')
-      : cfg.masterChannelPrefix(data.activeBrandLabel);
+      return `
+        <div class="sheet-box">
+          <div class="sheet-box-title ${headerClass}">
+            <span>${escapeHtml(titleLabel)} (${orders.length})</span>
+            <small>Sudah RTS: ${rtsStats.rtsDone} | Belum RTS: ${rtsStats.rtsPending}${colHint ? ` · ${colHint}` : ''}</small>
+          </div>
+          <div class="table-scroll">
+            <table class="excel-table">
+              <thead>
+                <tr class="${headerClass}">
+                  <th style="width:42px">#</th>
+                  <th>Invoice</th>
+                  <th>Resi</th>
+                  <th>Warehouse</th>
+                  <th>Tipe</th>
+                  <th>Date</th>
+                  <th>${escapeHtml(cfg.rtsColumnLabel)}</th>
+                  <th>Status RTS</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        </div>`;
+    }
 
-    const mainRowsHtml =
-      filteredMain.length === 0
-        ? `<tr><td colspan="${mainColSpan}" class="empty-cell">Tidak ada pesanan "${escapeHtml(cfg.openStatusLabel)}" pada rentang tanggal ini.</td></tr>`
-        : filteredMain
-            .map(
-              (o, i) => `
-          <tr>
-            <td class="col-num">${i + 1}</td>
-            <td class="mono">${escapeHtml(o.orderId)}</td>
-            ${isTikTokPage ? `<td class="text-center">${renderChannelBadge(o)}</td>` : ''}
-            <td class="mono">${escapeHtml(o.trackingId || '-')}</td>
-            <td><span class="wh-badge ${whBadgeClass(o.warehouseRegion)}">${escapeHtml(o.warehouseName)}</span></td>
-            <td class="text-center">${renderTypeBadge(o.deliveryCategory)}</td>
-            <td class="text-center">${escapeHtml(o.dateSlash)}</td>
-            <td class="mono text-center">${escapeHtml(o.rtsDisplayLabel || o.rtsTs?.dateTimeDisplay || 'Belum RTS')}</td>
-            <td class="text-center">${renderRtsStatusBadge(o)}</td>
-          </tr>`
-            )
-            .join('');
-
-    function renderCategoryTable(label, orders, stats, columns, headerClass) {
+    function renderCategoryTable(label, orders, stats, columns, headerClass, titlePrefix = '') {
       const rows = orders.map((o) => `
           <tr>
             <td class="mono">${escapeHtml(o.orderId)}</td>
@@ -3542,11 +3824,11 @@
       return `
         <div class="sheet-box">
           <div class="sheet-box-title ${headerClass}">
-            <span>${label} (${orders.length}) · Sudah RTS: ${stats.rtsDone} | Belum RTS: ${stats.rtsPending}</span>
+            <span>${escapeHtml(titlePrefix)}${label} (${orders.length}) · Sudah RTS: ${stats.rtsDone} | Belum RTS: ${stats.rtsPending}</span>
             <small>Kolom ${columns}</small>
           </div>
           <div class="table-scroll">
-            <table class="excel-table" aria-label="Pesanan ${label}">
+            <table class="excel-table" aria-label="Pesanan ${escapeHtml(titlePrefix)}${label}">
               <thead>
                 <tr class="${headerClass}">
                   <th>${label} ID</th>
@@ -3568,15 +3850,46 @@
     const showSameDay = state.sameDayMode === 'all' || state.sameDayMode === 'sameday';
     const showReguler = state.sameDayMode === 'all' || state.sameDayMode === 'reguler';
 
-    const instantTable = showInstant
-      ? renderCategoryTable('Instant', filteredInstant, rts.byType.INSTANT, 'J – O', 'hdr-cyan')
-      : '';
-    const sameDayTable = showSameDay
-      ? renderCategoryTable('Same Day', filteredSameDay, rts.byType['SAME DAY'], 'Q – V', 'hdr-yellow')
-      : '';
-    const regulerTable = showReguler
-      ? renderCategoryTable('Reguler', filteredReguler, rts.byType.REGULER, 'X – AC', 'hdr-gray')
-      : '';
+    let bodyGridHtml = '';
+    if (isSideBySide) {
+      const colBlocksHtml = channelSets.map((ch, idx) => {
+        const baseCol = 2 + idx * 30;
+        const colRange = (s, e) => `${colIndexToLetter(baseCol + s)} – ${colIndexToLetter(baseCol + e)}`;
+        const hdrClass = ch.key === 'TOKPED' ? 'hdr-tokped' : 'hdr-green';
+        const chMain = (ch.nomerPesananList || []).filter(matchOrder);
+        const chInst = ch.ordersByType.INSTANT.filter(matchOrder);
+        const chSd = ch.ordersByType['SAME DAY'].filter(matchOrder);
+        const chReg = ch.ordersByType.REGULER.filter(matchOrder);
+        const pfx = `${ch.label} · `;
+        return `
+          <div class="channel-col-stack">
+            ${renderMasterTable(ch.label, chMain, ch.rtsSummary, hdrClass, `Kolom ${colRange(0, 6)}`)}
+            ${showInstant ? renderCategoryTable('Instant', chInst, ch.rtsSummary.byType.INSTANT, colRange(8, 13), 'hdr-cyan', pfx) : ''}
+            ${showSameDay ? renderCategoryTable('Same Day', chSd, ch.rtsSummary.byType['SAME DAY'], colRange(15, 20), 'hdr-yellow', pfx) : ''}
+            ${showReguler ? renderCategoryTable('Reguler', chReg, ch.rtsSummary.byType.REGULER, colRange(22, 27), 'hdr-gray', pfx) : ''}
+          </div>`;
+      }).join('');
+      bodyGridHtml = `<div class="channel-side-by-side-grid">${colBlocksHtml}</div>`;
+    } else {
+      const filteredMain = data.nomerPesananList.filter(matchOrder);
+      const filteredInstant = data.ordersByType.INSTANT.filter(matchOrder);
+      const filteredSameDay = data.ordersByType['SAME DAY'].filter(matchOrder);
+      const filteredReguler = data.ordersByType.REGULER.filter(matchOrder);
+      const mainTitleLabel = data.platform === 'tiktok'
+        ? (data.channelFilter === 'TOKPED' ? 'Tokped' : 'TikTok')
+        : cfg.masterChannelPrefix(data.activeBrandLabel);
+      const hdrClass = data.platform === 'tiktok' && data.channelFilter === 'TOKPED' ? 'hdr-tokped' : 'hdr-green';
+
+      bodyGridHtml = `
+        <div class="split-sheet-grid">
+          ${renderMasterTable(mainTitleLabel, filteredMain, rts, hdrClass, 'Kolom B – H')}
+          <div style="display:grid; gap:16px; min-width:0;">
+            ${showInstant ? renderCategoryTable('Instant', filteredInstant, rts.byType.INSTANT, 'J – O', 'hdr-cyan') : ''}
+            ${showSameDay ? renderCategoryTable('Same Day', filteredSameDay, rts.byType['SAME DAY'], 'Q – V', 'hdr-yellow') : ''}
+            ${showReguler ? renderCategoryTable('Reguler', filteredReguler, rts.byType.REGULER, 'X – AC', 'hdr-gray') : ''}
+          </div>
+        </div>`;
+    }
 
     container.innerHTML = `
       <div class="panel-toolbar">
@@ -3627,38 +3940,7 @@
         </div>
       </div>
 
-      <div class="split-sheet-grid">
-        <div class="sheet-box">
-          <div class="sheet-box-title green-hdr">
-            <span>${escapeHtml(mainTitleLabel)} (${filteredMain.length})</span>
-            <small>Sudah RTS: ${rts.rtsDone} | Belum RTS: ${rts.rtsPending}</small>
-          </div>
-          <div class="table-scroll">
-            <table class="excel-table">
-              <thead>
-                <tr class="hdr-green">
-                  <th style="width:42px">#</th>
-                  <th>Invoice</th>
-                  ${isTikTokPage ? '<th class="text-center">Channel</th>' : ''}
-                  <th>Resi</th>
-                  <th>Warehouse</th>
-                  <th>Tipe</th>
-                  <th>Date</th>
-                  <th>${escapeHtml(cfg.rtsColumnLabel)}</th>
-                  <th>Status RTS</th>
-                </tr>
-              </thead>
-              <tbody>${mainRowsHtml}</tbody>
-            </table>
-          </div>
-        </div>
-
-        <div style="display:grid; gap:16px; min-width:0;">
-          ${instantTable}
-          ${sameDayTable}
-          ${regulerTable}
-        </div>
-      </div>
+      ${bodyGridHtml}
     `;
 
     document.getElementById('searchOrderInput').addEventListener('input', (e) => {
@@ -3687,20 +3969,29 @@
       dibatalkan: 'hdr-yellow'
     };
 
-    const isTikTokSplit = data.platform === 'tiktok' && Array.isArray(data.channelDatasets) && data.channelDatasets.length > 0;
-    const channelSections = isTikTokSplit
-      ? data.channelDatasets.map((ch) => ({
-          sheetLabel: ch.backlogSheetName,
+    const channelSets = getSideBySideChannels(data);
+    const isSideBySide = Boolean(channelSets && channelSets.length > 1);
+    const sheetTitle = getBacklogSheetNameForData(data);
+    const sides = channelSets
+      ? channelSets.map((ch, idx) => ({
+          key: ch.key,
+          label: ch.label,
+          hdrClass: ch.key === 'TOKPED' ? 'hdr-tokped' : 'hdr-green',
+          colHint: idx === 0 ? 'Kolom B – J' : 'Kolom M – U',
           block: ch.tiktokDailyBlocks[0],
           openOrders: ch.nomerPesananList || []
         }))
       : [{
-          sheetLabel: cfg.backlogSheetName,
+          key: 'SINGLE',
+          label: '',
+          hdrClass: 'hdr-green',
+          colHint: 'Kolom B – J',
           block: data.tiktokDailyBlocks[0],
           openOrders: data.nomerPesananList || []
         }];
 
-    function renderSingleBacklogSection({ sheetLabel, block, openOrders }, idx) {
+    function renderTopCheckpointCard(side) {
+      const { block, openOrders, label, hdrClass } = side;
       const slotHeaders = block.slots
         .map((slot) => `<th class="text-center hdr-gray">${escapeHtml(slot.label)}</th>`)
         .join('') + '<th class="text-center hdr-yellow">Saat Ekspor</th>';
@@ -3717,46 +4008,79 @@
       const topBodyRows = types
         .map((type) => `<tr><td class="font-bold">${type}</td>${countCells(type)}</tr>`)
         .join('');
+      const dateHeader = label ? `${label.toUpperCase()} · ${block.dateLabel}` : block.dateLabel;
 
-      const invoiceSections = types.slice(0, 2).map((type) => {
-        const trackers = block.invoiceTrackerRows.filter((tracker) => tracker.deliveryCategory === type);
-        const rows = trackers.map((tracker) => {
-          const statusCells = block.slots.map((slot, index) => {
-            const status = slot.available ? tracker.statuses[index] : null;
-            const statusClass = statusClassMap[status] || 'text-muted';
-            return `<td class="text-center ${statusClass}">${escapeHtml(status ?? '')}</td>`;
-          }).join('');
-          const curStatus = tracker.currentStatus || '-';
-          const curClass = statusClassMap[curStatus] || 'text-muted';
-          return `
-            <tr>
-              <td class="mono" title="Dibuat ${escapeHtml(tracker.createdDisplay)} · Dikirim ${escapeHtml(tracker.shippedDisplay)}">
-                ${escapeHtml(tracker.orderId)}
-              </td>
-              ${statusCells}
-              <td class="text-center ${curClass}">${escapeHtml(curStatus)}</td>
-            </tr>`;
+      return `
+        <div class="sheet-box">
+          <div class="table-scroll">
+            <table class="excel-table">
+              <thead>
+                <tr>
+                  <th rowspan="2" class="${hdrClass}" style="min-width:140px">TYPE PENGIRIMAN</th>
+                  <th colspan="${block.slots.length + 1}" class="text-center ${hdrClass}">${escapeHtml(dateHeader)}</th>
+                </tr>
+                <tr>${slotHeaders}</tr>
+              </thead>
+              <tbody>
+                ${topBodyRows}
+                <tr class="sum-row">
+                  <th scope="row">Total</th>
+                  ${totalSlotCells}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    function renderTrackerCard(side, type) {
+      const { block, label } = side;
+      const slotHeaders = block.slots
+        .map((slot) => `<th class="text-center hdr-gray">${escapeHtml(slot.label)}</th>`)
+        .join('') + '<th class="text-center hdr-yellow">Saat Ekspor</th>';
+      const trackers = block.invoiceTrackerRows.filter((tracker) => tracker.deliveryCategory === type);
+      const rows = trackers.map((tracker) => {
+        const statusCells = block.slots.map((slot, index) => {
+          const status = slot.available ? tracker.statuses[index] : null;
+          const statusClass = statusClassMap[status] || 'text-muted';
+          return `<td class="text-center ${statusClass}">${escapeHtml(status ?? '')}</td>`;
         }).join('');
+        const curStatus = tracker.currentStatus || '-';
+        const curClass = statusClassMap[curStatus] || 'text-muted';
         return `
-          <div class="sheet-box">
-            <div class="sheet-box-title ${typeHeadingClass[type]}">
-              <span>${type} (${trackers.length})</span>
-              <small>${escapeHtml(block.dateShort)}</small>
-            </div>
-            <div class="table-scroll">
-              <table class="excel-table compact">
-                <thead>
-                  <tr>
-                    <th class="hdr-gray">Invoice</th>
-                    ${slotHeaders}
-                  </tr>
-                </thead>
-                <tbody>${rows || `<tr><td colspan="${block.slots.length + 2}" class="empty-cell">Tidak ada invoice yang tercatat.</td></tr>`}</tbody>
-              </table>
-            </div>
-          </div>`;
+          <tr>
+            <td class="mono" title="Dibuat ${escapeHtml(tracker.createdDisplay)} · Dikirim ${escapeHtml(tracker.shippedDisplay)}">
+              ${escapeHtml(tracker.orderId)}
+            </td>
+            ${statusCells}
+            <td class="text-center ${curClass}">${escapeHtml(curStatus)}</td>
+          </tr>`;
       }).join('');
+      const prefix = isSideBySide ? `${label.toUpperCase()} · ` : '';
 
+      return `
+        <div class="sheet-box">
+          <div class="sheet-box-title ${typeHeadingClass[type]}">
+            <span>${escapeHtml(prefix)}${type} (${trackers.length})</span>
+            <small>${escapeHtml(block.dateShort)}</small>
+          </div>
+          <div class="table-scroll">
+            <table class="excel-table compact">
+              <thead>
+                <tr>
+                  <th class="hdr-gray">Invoice</th>
+                  ${slotHeaders}
+                </tr>
+              </thead>
+              <tbody>${rows || `<tr><td colspan="${block.slots.length + 2}" class="empty-cell">Tidak ada invoice yang tercatat.</td></tr>`}</tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    function renderPendingDetailCard(side) {
+      const { openOrders, label, hdrClass, colHint } = side;
+      const detailLabel = label ? `${label} (${openOrders.length})` : `${sheetTitle} (${openOrders.length})`;
       const pendingGroups = types.map((type) => {
         const rows = openOrders
           .filter((order) => order.deliveryCategory === type)
@@ -3779,40 +4103,11 @@
           </tbody>`;
       }).join('');
 
-      const sectionHead = isTikTokSplit && idx > 0
-        ? `<div class="panel-toolbar channel-backlog-divider"><div class="toolbar-left"><span class="sheet-tag">Sheet 2 · ${escapeHtml(sheetLabel)}</span></div></div>`
-        : '';
-
       return `
-        ${sectionHead}
-        <div class="sheet-box" style="margin-bottom: 18px;">
-          <div class="table-scroll">
-            <table class="excel-table">
-              <thead>
-                <tr>
-                  <th rowspan="2" class="hdr-green" style="min-width:165px">TYPE PENGIRIMAN</th>
-                  <th colspan="${block.slots.length + 1}" class="text-center hdr-green">${escapeHtml(block.dateLabel)}</th>
-                </tr>
-                <tr>${slotHeaders}</tr>
-              </thead>
-              <tbody>
-                ${topBodyRows}
-                <tr class="sum-row">
-                  <th scope="row">Total</th>
-                  ${totalSlotCells}
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="split-sheet-grid" style="margin-bottom: 18px;">
-          ${invoiceSections}
-        </div>
-
         <div class="sheet-box">
-          <div class="sheet-box-title green-hdr">
-            <span>Detail Pesanan Terbuka — ${escapeHtml(sheetLabel)} (${openOrders.length})</span>
+          <div class="sheet-box-title ${hdrClass}">
+            <span>Detail Pesanan Terbuka — ${escapeHtml(detailLabel)}</span>
+            <small>${colHint}</small>
           </div>
           <div class="table-scroll">
             <table class="excel-table">
@@ -3834,10 +4129,34 @@
         </div>`;
     }
 
+    const contentHtml = isSideBySide
+      ? `
+        <div class="channel-side-by-side-grid" style="margin-bottom: 16px;">
+          ${sides.map((s) => renderTopCheckpointCard(s)).join('')}
+        </div>
+        <div class="channel-side-by-side-grid" style="margin-bottom: 16px;">
+          ${sides.map((s) => renderTrackerCard(s, 'INSTANT')).join('')}
+        </div>
+        <div class="channel-side-by-side-grid" style="margin-bottom: 16px;">
+          ${sides.map((s) => renderTrackerCard(s, 'SAME DAY')).join('')}
+        </div>
+        <div class="channel-side-by-side-grid">
+          ${sides.map((s) => renderPendingDetailCard(s)).join('')}
+        </div>`
+      : `
+        <div style="margin-bottom: 18px;">
+          ${renderTopCheckpointCard(sides[0])}
+        </div>
+        <div class="split-sheet-grid" style="margin-bottom: 18px;">
+          ${renderTrackerCard(sides[0], 'INSTANT')}
+          ${renderTrackerCard(sides[0], 'SAME DAY')}
+        </div>
+        ${renderPendingDetailCard(sides[0])}`;
+
     container.innerHTML = `
       <div class="panel-toolbar">
         <div class="toolbar-left">
-          <span class="sheet-tag">Sheet 2 · ${escapeHtml(channelSections[0].sheetLabel)}</span>
+          <span class="sheet-tag">Sheet 2 · ${escapeHtml(sheetTitle)}</span>
         </div>
         <div class="toolbar-right">
           <label class="checkbox-inline" title="Ikut tampilkan pesanan Instant dan Same Day yang selesai di antara dua jam pengecekan">
@@ -3848,7 +4167,7 @@
         </div>
       </div>
 
-      ${channelSections.map((sec, idx) => renderSingleBacklogSection(sec, idx)).join('')}
+      ${contentHtml}
     `;
 
     container.querySelector('#chkInterSlotDone').addEventListener('change', (e) => {
@@ -3861,131 +4180,156 @@
 
   function renderTabRekapBacklog(container, data) {
     const cfg = getPageConfig(data.platform);
-    const isTikTokSplit = data.platform === 'tiktok' && Array.isArray(data.channelDatasets) && data.channelDatasets.length > 0;
-    const blocks = isTikTokSplit
-      ? data.channelDatasets.flatMap((ch) => {
-          const chBrands = ch.brandSummaries && ch.brandSummaries.length > 0
-            ? ch.brandSummaries
-            : [{ brand: data.activeBrandLabel, ...ch.activeSummary }];
-          return chBrands.map((b) => ({
-            ...b,
-            blockTitle:
-              !b.brand || b.brand.toLowerCase() === DEFAULT_BRAND_NAME.toLowerCase()
-                ? ch.label
-                : `${ch.label} · ${b.brand}`,
-            whColHeader: (whLabel) => `${ch.label} ${whLabel}`
-          }));
-        })
-      : (data.brandSummaries.length > 0
-          ? data.brandSummaries
-          : [{ brand: data.activeBrandLabel, ...data.activeSummary }]
-        ).map((b) => ({
-          ...b,
-          blockTitle: b.brand,
-          whColHeader: (whLabel) => cfg.warehouseColLabel(b.brand, whLabel)
-        }));
+    const channelSets = getSideBySideChannels(data);
+    const isSideBySide = Boolean(channelSets && channelSets.length > 1);
     const warehouses = (data.activeWarehouses && data.activeWarehouses.length > 0)
       ? data.activeWarehouses
       : BASELINE_WAREHOUSE_KEYS.map((k) => KNOWN_WAREHOUSE_BY_KEY.get(k));
+    const blockColWidth = warehouses.length + 8;
 
-    const blocksHtml = blocks
-      .map((summary) => {
-        const blockTitle = summary.blockTitle || summary.brand;
-        const bl = summary.backlogTotals;
-        const cur = summary.currentDayRow;
-        const tot = summary.totals;
-        const whHeadersHtml = warehouses
-          .map((wh) => `<th class="hdr-green text-center wh-col-hdr">${escapeHtml(summary.whColHeader(wh.label))}</th>`)
-          .join('');
-        const renderWhCells = (whMap, { dashZero = false, bold = false } = {}) =>
-          warehouses
-            .map((wh) => {
-              const v = whMap[wh.key] || 0;
-              return `<td class="text-center${bold ? ' font-bold' : ''}">${dashZero && v === 0 ? '-' : v}</td>`;
-            })
-            .join('');
-        const rowsHtml = summary.rows
-          .map(
-            (r) => `
-        <tr>
-          <td class="text-center mono">${escapeHtml(r.dateSlash)}</td>
-          <td>${escapeHtml(r.roleLabel)}</td>
-          ${renderWhCells(r.byWh, { dashZero: true })}
-          <td class="text-center">${r.INSTANT === 0 ? '-' : r.INSTANT}</td>
-          <td class="text-center">${r['SAME DAY'] === 0 ? '-' : r['SAME DAY']}</td>
-          <td class="text-center">${r.REGULER === 0 ? '-' : r.REGULER}</td>
-          <td class="text-center">${r.rtsDone === 0 ? '-' : r.rtsDone}</td>
-          <td class="text-center">${r.rtsPending === 0 ? '-' : r.rtsPending}</td>
-          <td class="text-center font-bold">${r.total}</td>
-        </tr>`
-          )
-          .join('');
+    let rowGroups = [];
+    if (channelSets) {
+      const perChannelBrands = channelSets.map((ch) => {
+        const chBrands = ch.brandSummaries && ch.brandSummaries.length > 0
+          ? ch.brandSummaries
+          : [{ brand: data.activeBrandLabel, ...ch.activeSummary }];
+        return chBrands.map((b) => ({
+          ...b,
+          titleHdrClass: ch.key === 'TOKPED' ? 'hdr-tokped' : 'yellow-hdr',
+          subHdrClass: ch.key === 'TOKPED' ? 'hdr-tokped' : 'hdr-green',
+          blockTitle:
+            !b.brand || b.brand.toLowerCase() === DEFAULT_BRAND_NAME.toLowerCase()
+              ? ch.label
+              : `${ch.label} · ${b.brand}`,
+          whColHeader: (whLabel) => `${ch.label} ${whLabel}`
+        }));
+      });
+      const brandCount = Math.max(...perChannelBrands.map((arr) => arr.length), 1);
+      for (let i = 0; i < brandCount; i++) {
+        rowGroups.push(perChannelBrands.map((arr) => arr[i]).filter(Boolean));
+      }
+    } else {
+      const singleBlocks = (data.brandSummaries.length > 0
+        ? data.brandSummaries
+        : [{ brand: data.activeBrandLabel, ...data.activeSummary }]
+      ).map((b) => ({
+        ...b,
+        titleHdrClass: 'yellow-hdr',
+        subHdrClass: 'hdr-green',
+        blockTitle: b.brand,
+        whColHeader: (whLabel) => cfg.warehouseColLabel(b.brand, whLabel)
+      }));
+      rowGroups = singleBlocks.map((b) => [b]);
+    }
 
-        return `
-      <div class="sheet-box">
-        <div class="sheet-box-title yellow-hdr">
-          <span>${escapeHtml(blockTitle)}</span>
-          <small>H-${BACKLOG_DAYS_BACK} s/d ${data.isRefToday ? 'Hari Ini' : 'Tanggal Acuan'}</small>
-        </div>
-        <div class="table-scroll">
-          <table class="excel-table">
-            <thead>
-              <tr>
-                <th colspan="${2 + warehouses.length}" class="hdr-yellow text-center">${escapeHtml(blockTitle)}</th>
-                <th colspan="3" class="hdr-cyan text-center">Rincian Tipe Pengiriman</th>
-                <th colspan="2" class="hdr-green text-center">Status RTS</th>
-                <th rowspan="2" class="hdr-yellow text-center">Grand Total</th>
-              </tr>
-              <tr>
-                <th class="hdr-green text-center">Date</th>
-                <th class="hdr-green text-center">Keterangan</th>
-                ${whHeadersHtml}
-                <th class="hdr-cyan text-center">Instant</th>
-                <th class="hdr-yellow text-center">Same Day</th>
-                <th class="hdr-gray text-center">Reguler</th>
-                <th class="hdr-green text-center">Sudah RTS</th>
-                <th class="hdr-yellow text-center">Belum RTS</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rowsHtml}
-              <tr class="subtotal-row">
-                <td class="text-center">Subtotal Backlog</td>
-                <td>H-${BACKLOG_DAYS_BACK} s/d H-1</td>
-                ${renderWhCells(bl.byWh)}
-                <td class="text-center">${bl.INSTANT}</td>
-                <td class="text-center">${bl['SAME DAY']}</td>
-                <td class="text-center">${bl.REGULER}</td>
-                <td class="text-center">${bl.rtsDone}</td>
-                <td class="text-center">${bl.rtsPending}</td>
-                <td class="text-center">${bl.total}</td>
-              </tr>
-              <tr class="subtotal-row">
-                <td class="text-center">${data.isRefToday ? 'Pesanan Hari Ini' : 'Pesanan Hari Acuan'}</td>
-                <td>${escapeHtml(cur.dateSlash)}</td>
-                ${renderWhCells(cur.byWh)}
-                <td class="text-center">${cur.INSTANT}</td>
-                <td class="text-center">${cur['SAME DAY']}</td>
-                <td class="text-center">${cur.REGULER}</td>
-                <td class="text-center">${cur.rtsDone}</td>
-                <td class="text-center">${cur.rtsPending}</td>
-                <td class="text-center">${cur.total}</td>
-              </tr>
-              <tr class="sum-row">
-                <td class="text-center font-bold">Jumlah</td>
-                <td class="font-bold">H-${BACKLOG_DAYS_BACK} s/d H</td>
-                ${renderWhCells(tot.byWh, { bold: true })}
-                <td class="text-center font-bold">${tot.INSTANT}</td>
-                <td class="text-center font-bold">${tot['SAME DAY']}</td>
-                <td class="text-center font-bold">${tot.REGULER}</td>
-                <td class="text-center font-bold">${tot.rtsDone}</td>
-                <td class="text-center font-bold">${tot.rtsPending}</td>
-                <td class="text-center font-bold cell-grand-total">${tot.total}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>`;
+    const renderSingleSummaryCard = (summary, colIdxOffset) => {
+      const blockTitle = summary.blockTitle || summary.brand;
+      const bl = summary.backlogTotals;
+      const cur = summary.currentDayRow;
+      const tot = summary.totals;
+      const startCol = 2 + colIdxOffset * (blockColWidth + 2);
+      const endCol = startCol + blockColWidth - 1;
+      const colHint = `Kolom ${colIndexToLetter(startCol)} – ${colIndexToLetter(endCol)}`;
+      const whHeadersHtml = warehouses
+        .map((wh) => `<th class="${summary.subHdrClass} text-center wh-col-hdr">${escapeHtml(summary.whColHeader(wh.label))}</th>`)
+        .join('');
+      const renderWhCells = (whMap, { dashZero = false, bold = false } = {}) =>
+        warehouses
+          .map((wh) => {
+            const v = whMap[wh.key] || 0;
+            return `<td class="text-center${bold ? ' font-bold' : ''}">${dashZero && v === 0 ? '-' : v}</td>`;
+          })
+          .join('');
+      const rowsHtml = summary.rows
+        .map(
+          (r) => `
+      <tr>
+        <td class="text-center mono">${escapeHtml(r.dateSlash)}</td>
+        <td>${escapeHtml(r.roleLabel)}</td>
+        ${renderWhCells(r.byWh, { dashZero: true })}
+        <td class="text-center">${r.INSTANT === 0 ? '-' : r.INSTANT}</td>
+        <td class="text-center">${r['SAME DAY'] === 0 ? '-' : r['SAME DAY']}</td>
+        <td class="text-center">${r.REGULER === 0 ? '-' : r.REGULER}</td>
+        <td class="text-center">${r.rtsDone === 0 ? '-' : r.rtsDone}</td>
+        <td class="text-center">${r.rtsPending === 0 ? '-' : r.rtsPending}</td>
+        <td class="text-center font-bold">${r.total}</td>
+      </tr>`
+        )
+        .join('');
+
+      return `
+    <div class="sheet-box">
+      <div class="sheet-box-title ${summary.titleHdrClass}">
+        <span>${escapeHtml(blockTitle)}</span>
+        <small>${colHint} · H-${BACKLOG_DAYS_BACK} s/d ${data.isRefToday ? 'Hari Ini' : 'Tanggal Acuan'}</small>
+      </div>
+      <div class="table-scroll">
+        <table class="excel-table${isSideBySide ? ' compact' : ''}">
+          <thead>
+            <tr>
+              <th colspan="${2 + warehouses.length}" class="${summary.titleHdrClass} text-center">${escapeHtml(blockTitle)}</th>
+              <th colspan="3" class="hdr-cyan text-center">Rincian Tipe Pengiriman</th>
+              <th colspan="2" class="hdr-green text-center">Status RTS</th>
+              <th rowspan="2" class="hdr-yellow text-center">Grand Total</th>
+            </tr>
+            <tr>
+              <th class="${summary.subHdrClass} text-center">Date</th>
+              <th class="${summary.subHdrClass} text-center">Keterangan</th>
+              ${whHeadersHtml}
+              <th class="hdr-cyan text-center">Instant</th>
+              <th class="hdr-yellow text-center">Same Day</th>
+              <th class="hdr-gray text-center">Reguler</th>
+              <th class="hdr-green text-center">Sudah RTS</th>
+              <th class="hdr-yellow text-center">Belum RTS</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+            <tr class="subtotal-row">
+              <td class="text-center">Subtotal Backlog</td>
+              <td>H-${BACKLOG_DAYS_BACK} s/d H-1</td>
+              ${renderWhCells(bl.byWh)}
+              <td class="text-center">${bl.INSTANT}</td>
+              <td class="text-center">${bl['SAME DAY']}</td>
+              <td class="text-center">${bl.REGULER}</td>
+              <td class="text-center">${bl.rtsDone}</td>
+              <td class="text-center">${bl.rtsPending}</td>
+              <td class="text-center">${bl.total}</td>
+            </tr>
+            <tr class="subtotal-row">
+              <td class="text-center">${data.isRefToday ? 'Pesanan Hari Ini' : 'Pesanan Hari Acuan'}</td>
+              <td>${escapeHtml(cur.dateSlash)}</td>
+              ${renderWhCells(cur.byWh)}
+              <td class="text-center">${cur.INSTANT}</td>
+              <td class="text-center">${cur['SAME DAY']}</td>
+              <td class="text-center">${cur.REGULER}</td>
+              <td class="text-center">${cur.rtsDone}</td>
+              <td class="text-center">${cur.rtsPending}</td>
+              <td class="text-center">${cur.total}</td>
+            </tr>
+            <tr class="sum-row">
+              <td class="text-center font-bold">Jumlah</td>
+              <td class="font-bold">H-${BACKLOG_DAYS_BACK} s/d H</td>
+              ${renderWhCells(tot.byWh, { bold: true })}
+              <td class="text-center font-bold">${tot.INSTANT}</td>
+              <td class="text-center font-bold">${tot['SAME DAY']}</td>
+              <td class="text-center font-bold">${tot.REGULER}</td>
+              <td class="text-center font-bold">${tot.rtsDone}</td>
+              <td class="text-center font-bold">${tot.rtsPending}</td>
+              <td class="text-center font-bold cell-grand-total">${tot.total}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+    };
+
+    const blocksHtml = rowGroups
+      .map((pair) => {
+        if (isSideBySide && pair.length > 1) {
+          return `<div class="channel-side-by-side-grid">${pair.map((s, idx) => renderSingleSummaryCard(s, idx)).join('')}</div>`;
+        }
+        return renderSingleSummaryCard(pair[0], 0);
       })
       .join('');
 
@@ -4010,7 +4354,8 @@
   }
 
   function renderTabInvoice(container, data) {
-    const isTikTokPage = data.platform === 'tiktok';
+    const channelSets = getSideBySideChannels(data);
+    const isSideBySide = Boolean(channelSets && channelSets.length > 1);
     const allBlocks = data.invoiceBlocks || [];
     const q = (state.invoiceSearchQuery || '').trim().toLowerCase();
     const whFilter = state.invoiceWhFilter || 'ALL';
@@ -4032,7 +4377,9 @@
       o.dateSlash.includes(q) ||
       o.deliveryCategory.toLowerCase().includes(q);
 
-    const visibleBlocks = allBlocks.filter((b) => whFilter === 'ALL' || b.key === whFilter);
+    const visibleWhKeys = allBlocks
+      .filter((b) => whFilter === 'ALL' || b.key === whFilter)
+      .map((b) => b.key);
 
     const whOptionsHtml = [
       `<option value="ALL" ${whFilter === 'ALL' ? 'selected' : ''}>Semua Gudang (${data.nomerPesananList.length})</option>`,
@@ -4041,44 +4388,41 @@
       )
     ].join('');
 
-    const invColSpan = isTikTokPage ? 9 : 8;
-    const blocksHtml = visibleBlocks
-      .map((blk) => {
-        const filtered = blk.orders.filter(matchOrder);
-        const hdrCls = whHeaderClass[blk.key] || 'green-hdr';
-        const suffix = blk.rawNames.length > 0 ? ` · ${blk.rawNames.join(' / ')}` : '';
-        const rowsHtml =
-          filtered.length === 0
-            ? `<tr><td colspan="${invColSpan}" class="empty-cell">Tidak ada invoice untuk gudang ${escapeHtml(blk.label)}.</td></tr>`
-            : filtered
-                .map(
-                  (o, i) => `
-              <tr>
-                <td class="col-num">${i + 1}</td>
-                ${isTikTokPage ? `<td class="text-center">${renderChannelBadge(o)}</td>` : ''}
-                <td><span class="wh-badge ${whBadgeClass(o.warehouseRegion)}">${escapeHtml(o.warehouseName)}</span></td>
-                <td class="mono text-center">${escapeHtml(o.dateSlash)}</td>
-                <td class="mono">${escapeHtml(o.orderId)}</td>
-                <td class="mono">${escapeHtml(o.trackingId || '-')}</td>
-                <td class="text-center">${renderTypeBadge(o.deliveryCategory)}</td>
-                <td class="cell-blank-input"></td>
-                <td class="cell-blank-input"></td>
-              </tr>`
-                )
-                .join('');
+    const renderInvoiceCard = (blk, channelLabel, colHint) => {
+      const filtered = blk.orders.filter(matchOrder);
+      const hdrCls = whHeaderClass[blk.key] || 'green-hdr';
+      const prefix = channelLabel ? `${channelLabel.toUpperCase()} · ` : '';
+      const suffix = blk.rawNames.length > 0 ? ` · ${blk.rawNames.join(' / ')}` : '';
+      const rowsHtml =
+        filtered.length === 0
+          ? `<tr><td colspan="8" class="empty-cell">Tidak ada invoice untuk gudang ${escapeHtml(blk.label)}.</td></tr>`
+          : filtered
+              .map(
+                (o, i) => `
+            <tr>
+              <td class="col-num">${i + 1}</td>
+              <td><span class="wh-badge ${whBadgeClass(o.warehouseRegion)}">${escapeHtml(o.warehouseName)}</span></td>
+              <td class="mono text-center">${escapeHtml(o.dateSlash)}</td>
+              <td class="mono">${escapeHtml(o.orderId)}</td>
+              <td class="mono">${escapeHtml(o.trackingId || '-')}</td>
+              <td class="text-center">${renderTypeBadge(o.deliveryCategory)}</td>
+              <td class="cell-blank-input"></td>
+              <td class="cell-blank-input"></td>
+            </tr>`
+              )
+              .join('');
 
-        return `
+      return `
       <div class="sheet-box">
         <div class="sheet-box-title ${hdrCls}">
-          <span>GUDANG ${escapeHtml(blk.label.toUpperCase())}${escapeHtml(suffix)} (${filtered.length})</span>
-          <small>Kolom B – I</small>
+          <span>${escapeHtml(prefix)}GUDANG ${escapeHtml(blk.label.toUpperCase())}${escapeHtml(suffix)} (${filtered.length})</span>
+          <small>${colHint}</small>
         </div>
         <div class="table-scroll">
-          <table class="excel-table" aria-label="Invoice Gudang ${escapeHtml(blk.label)}">
+          <table class="excel-table${isSideBySide ? ' compact' : ''}" aria-label="Invoice ${escapeHtml(prefix)}Gudang ${escapeHtml(blk.label)}">
             <thead>
               <tr class="hdr-gray">
                 <th style="width:42px" class="text-center">No</th>
-                ${isTikTokPage ? '<th class="text-center">Channel</th>' : ''}
                 <th>Gudang</th>
                 <th class="text-center">Tanggal</th>
                 <th>No. Invoice</th>
@@ -4092,8 +4436,26 @@
           </table>
         </div>
       </div>`;
-      })
-      .join('');
+    };
+
+    let blocksHtml = '';
+    if (isSideBySide) {
+      blocksHtml = visibleWhKeys.map((whKey) => {
+        const pairCards = channelSets.map((ch, idx) => {
+          const blk = (ch.invoiceBlocks || []).find((b) => b.key === whKey);
+          if (!blk) return '';
+          const colHint = idx === 0 ? 'Kolom B – I' : 'Kolom L – S';
+          return renderInvoiceCard(blk, ch.label, colHint);
+        }).join('');
+        return `<div class="channel-side-by-side-grid">${pairCards}</div>`;
+      }).join('');
+    } else {
+      const singleLabel = channelSets && channelSets.length === 1 ? channelSets[0].label : '';
+      const visibleBlocks = allBlocks.filter((b) => whFilter === 'ALL' || b.key === whFilter);
+      blocksHtml = visibleBlocks
+        .map((blk) => renderInvoiceCard(blk, singleLabel, 'Kolom B – I'))
+        .join('');
+    }
 
     container.innerHTML = `
       <div class="panel-toolbar">
