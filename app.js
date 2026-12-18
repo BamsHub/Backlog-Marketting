@@ -2284,6 +2284,133 @@
       writeCategoryOrders(blk.ordersByType.REGULER, regulerHeaders, 'Reguler');
     });
 
+    // Blok Total Gabungan TikTok & Tokped di sebelah kanan (BJ..BO)
+    if (isSideBySide) {
+      const totalBaseCol = 2 + blocks.length * (BLOCK_STRIDE + CHANNEL_GAP);
+      allColWidths.push({ width: 4 }, { width: 4 });
+      allColWidths.push(
+        { width: 18 }, // Tipe Pengiriman
+        { width: 12 }, // TikTok
+        { width: 12 }, // Tokped
+        { width: 12 }, // Total
+        { width: 13 }, // Sudah RTS
+        { width: 13 }  // Belum RTS
+      );
+
+      const tikBlk = blocks[0];
+      const tokBlk = blocks[1];
+      const combinedTotal = tikBlk.rtsSummary.total + tokBlk.rtsSummary.total;
+      const tikTypeCol = colIndexToLetter(2 + 3); // E
+      const tikRtsCol = colIndexToLetter(2 + 6);  // H
+      const tikLastRow = 2 + tikBlk.nomerPesananList.length;
+      const tokBase = 2 + (BLOCK_STRIDE + CHANNEL_GAP);
+      const tokTypeCol = colIndexToLetter(tokBase + 3); // AI
+      const tokRtsCol = colIndexToLetter(tokBase + 6);  // AL
+      const tokLastRow = 2 + tokBlk.nomerPesananList.length;
+
+      writeGroupBanner(totalBaseCol, totalBaseCol + 5, `Total TikTok & Tokped (${combinedTotal})`, 'FFFFE599');
+      const totalHeaders = [
+        { colIdx: totalBaseCol + 0, text: 'Tipe Pengiriman', fill: 'FFE2EFDA' },
+        { colIdx: totalBaseCol + 1, text: tikBlk.label, fill: 'FFD9EAD3' },
+        { colIdx: totalBaseCol + 2, text: tokBlk.label, fill: 'FFDCE6F2' },
+        { colIdx: totalBaseCol + 3, text: 'Total', fill: 'FFFFE599' },
+        { colIdx: totalBaseCol + 4, text: 'Sudah RTS', fill: 'FFE2EFDA' },
+        { colIdx: totalBaseCol + 5, text: 'Belum RTS', fill: 'FFFFF2CC' }
+      ];
+      totalHeaders.forEach(({ colIdx, text, fill }) => writeHeader(ws.getCell(2, colIdx), text, fill));
+
+      const types = ['INSTANT', 'SAME DAY', 'REGULER'];
+      const typeFills = { INSTANT: 'FFD0E0E3', 'SAME DAY': 'FFFFF2CC', REGULER: 'FFEFEFEF' };
+      const tikColLtr = colIndexToLetter(totalBaseCol + 1);
+      const tokColLtr = colIndexToLetter(totalBaseCol + 2);
+
+      const makeRtsStatusFormula = (tp, rtsLabel) => {
+        const parts = [];
+        if (tikLastRow >= 3) parts.push(`COUNTIFS($${tikTypeCol}$3:$${tikTypeCol}$${tikLastRow},"${tp}",$${tikRtsCol}$3:$${tikRtsCol}$${tikLastRow},"${rtsLabel}")`);
+        if (tokLastRow >= 3) parts.push(`COUNTIFS($${tokTypeCol}$3:$${tokTypeCol}$${tokLastRow},"${tp}",$${tokRtsCol}$3:$${tokRtsCol}$${tokLastRow},"${rtsLabel}")`);
+        return parts.length > 0 ? parts.join('+') : null;
+      };
+
+      types.forEach((tp, idx) => {
+        const r = 3 + idx;
+        const tikStat = tikBlk.rtsSummary.byType[tp];
+        const tokStat = tokBlk.rtsSummary.byType[tp];
+        const sumTot = tikStat.total + tokStat.total;
+        const sumDone = tikStat.rtsDone + tokStat.rtsDone;
+        const sumPend = tikStat.rtsPending + tokStat.rtsPending;
+
+        const cLbl = ws.getCell(r, totalBaseCol + 0);
+        cLbl.value = tp;
+        cLbl.font = { name: 'Calibri', size: 10, bold: true };
+        cLbl.fill = fillSolid(typeFills[tp]);
+        cLbl.border = THIN_BORDER;
+
+        const cTik = ws.getCell(r, totalBaseCol + 1);
+        cTik.value = tikLastRow >= 3
+          ? { formula: `COUNTIF($${tikTypeCol}$3:$${tikTypeCol}$${tikLastRow},"${tp}")`, result: tikStat.total }
+          : 0;
+        cTik.numFmt = '#,##0';
+        cTik.alignment = { horizontal: 'center', vertical: 'middle' };
+        cTik.border = THIN_BORDER;
+
+        const cTok = ws.getCell(r, totalBaseCol + 2);
+        cTok.value = tokLastRow >= 3
+          ? { formula: `COUNTIF($${tokTypeCol}$3:$${tokTypeCol}$${tokLastRow},"${tp}")`, result: tokStat.total }
+          : 0;
+        cTok.numFmt = '#,##0';
+        cTok.alignment = { horizontal: 'center', vertical: 'middle' };
+        cTok.border = THIN_BORDER;
+
+        const cSum = ws.getCell(r, totalBaseCol + 3);
+        cSum.value = { formula: `${tikColLtr}${r}+${tokColLtr}${r}`, result: sumTot };
+        cSum.numFmt = '#,##0';
+        cSum.font = { name: 'Calibri', size: 10, bold: true };
+        cSum.fill = fillSolid('FFFFF9E6');
+        cSum.alignment = { horizontal: 'center', vertical: 'middle' };
+        cSum.border = THIN_BORDER;
+
+        const doneExpr = makeRtsStatusFormula(tp, 'Sudah RTS');
+        const cDone = ws.getCell(r, totalBaseCol + 4);
+        cDone.value = doneExpr ? { formula: doneExpr, result: sumDone } : 0;
+        cDone.numFmt = '#,##0';
+        cDone.alignment = { horizontal: 'center', vertical: 'middle' };
+        cDone.border = THIN_BORDER;
+
+        const pendExpr = makeRtsStatusFormula(tp, 'Belum RTS');
+        const cPend = ws.getCell(r, totalBaseCol + 5);
+        cPend.value = pendExpr ? { formula: pendExpr, result: sumPend } : 0;
+        cPend.numFmt = '#,##0';
+        cPend.alignment = { horizontal: 'center', vertical: 'middle' };
+        cPend.border = THIN_BORDER;
+      });
+
+      const totRow = 6;
+      const totLbl = ws.getCell(totRow, totalBaseCol + 0);
+      totLbl.value = 'Total';
+      totLbl.font = { name: 'Calibri', size: 10, bold: true };
+      totLbl.fill = fillSolid('FFEFEFEF');
+      totLbl.border = THIN_BORDER;
+
+      const grandVals = [
+        tikBlk.rtsSummary.total,
+        tokBlk.rtsSummary.total,
+        combinedTotal,
+        tikBlk.rtsSummary.rtsDone + tokBlk.rtsSummary.rtsDone,
+        tikBlk.rtsSummary.rtsPending + tokBlk.rtsSummary.rtsPending
+      ];
+      grandVals.forEach((val, idx) => {
+        const colIdx = totalBaseCol + 1 + idx;
+        const colLtr = colIndexToLetter(colIdx);
+        const c = ws.getCell(totRow, colIdx);
+        c.value = { formula: `SUM(${colLtr}3:${colLtr}5)`, result: val };
+        c.numFmt = '#,##0';
+        c.font = { name: 'Calibri', size: 10, bold: true };
+        c.fill = fillSolid(idx === 2 ? 'FFE2EFDA' : 'FFEFEFEF');
+        c.alignment = { horizontal: 'center', vertical: 'middle' };
+        c.border = THIN_BORDER;
+      });
+    }
+
     ws.getRow(1).height = 24;
     ws.getRow(2).height = 22;
     ws.columns = allColWidths;
@@ -2505,6 +2632,115 @@
       pendingCell.border = THIN_BORDER;
     });
 
+    // Tabel Checkpoint Total Gabungan (TikTok + Tokped) di sebelah kanan (X..AB)
+    if (isSideBySide) {
+      const totalBaseCol = 2 + sides.length * (BLOCK_STRIDE + CHANNEL_GAP); // X (24)
+      const combinedBlock = data.tiktokDailyBlocks[0];
+      const startCol = totalBaseCol + 1; // Y..AB
+      const exportCol = startCol + combinedBlock.slots.length; // AB (28)
+
+      ws.mergeCells(topStartRow, totalBaseCol, topStartRow + 1, totalBaseCol);
+      const hdrType = ws.getCell(topStartRow, totalBaseCol);
+      hdrType.value = 'TYPE PENGIRIMAN';
+      hdrType.font = { name: 'Arial', size: 10, bold: true };
+      hdrType.fill = fillSolid('FFFFE599');
+      hdrType.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getCell(topStartRow, totalBaseCol).border = THIN_BORDER;
+      ws.getCell(topStartRow + 1, totalBaseCol).border = THIN_BORDER;
+
+      types.forEach((t, i) => {
+        const cell = ws.getCell(topStartRow + 2 + i, totalBaseCol);
+        cell.value = t;
+        cell.font = { name: 'Arial', size: 10, bold: true };
+        cell.border = THIN_BORDER;
+      });
+
+      ws.mergeCells(topStartRow, startCol, topStartRow, exportCol);
+      const dCell = ws.getCell(topStartRow, startCol);
+      dCell.value = `TOTAL · ${combinedBlock.dateLabel}`;
+      dCell.font = { name: 'Arial', size: 10, bold: true };
+      dCell.fill = fillSolid('FFFFE599');
+      dCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      for (let c = startCol; c <= exportCol; c++) {
+        ws.getCell(topStartRow, c).border = THIN_BORDER;
+      }
+
+      combinedBlock.slots.forEach((slot, slotIdx) => {
+        const col = startCol + slotIdx;
+        const tCell = ws.getCell(topStartRow + 1, col);
+        tCell.value = slot.label;
+        tCell.font = { name: 'Arial', size: 10, bold: true };
+        tCell.fill = fillSolid('FFEFEFEF');
+        tCell.alignment = { horizontal: 'center', vertical: 'middle' };
+        tCell.border = THIN_BORDER;
+
+        types.forEach((tp, tIdx) => {
+          const r = topStartRow + 2 + tIdx;
+          const vCell = ws.getCell(r, col);
+          if (slot.available) {
+            const expr = sideBaseCols.map((sb) => `${colIndexToLetter(sb + 1 + slotIdx)}${r}`).join('+');
+            const sumVal = sides.reduce((acc, s) => acc + (s.todayBlock.counts[tp][slotIdx] || 0), 0);
+            vCell.value = { formula: expr, result: sumVal };
+          } else {
+            vCell.value = null;
+          }
+          vCell.font = { name: 'Arial', size: 10, bold: true };
+          vCell.alignment = { horizontal: 'center', vertical: 'middle' };
+          vCell.border = THIN_BORDER;
+        });
+      });
+
+      const expHdr = ws.getCell(topStartRow + 1, exportCol);
+      expHdr.value = 'Saat Ekspor';
+      expHdr.font = { name: 'Arial', size: 10, bold: true };
+      expHdr.fill = fillSolid('FFFFF2CC');
+      expHdr.alignment = { horizontal: 'center', vertical: 'middle' };
+      expHdr.border = THIN_BORDER;
+
+      types.forEach((tp, tIdx) => {
+        const r = topStartRow + 2 + tIdx;
+        const expr = sideBaseCols.map((sb) => `${colIndexToLetter(sb + 1 + combinedBlock.slots.length)}${r}`).join('+');
+        const sumOpen = sides.reduce((acc, s) => acc + (s.todayBlock.openCounts[tp] || 0), 0);
+        const vCell = ws.getCell(r, exportCol);
+        vCell.value = { formula: expr, result: sumOpen };
+        vCell.font = { name: 'Arial', size: 10, bold: true };
+        vCell.fill = fillSolid('FFFFF9E6');
+        vCell.alignment = { horizontal: 'center', vertical: 'middle' };
+        vCell.border = THIN_BORDER;
+      });
+
+      const totLabelCell = ws.getCell(pendingRow, totalBaseCol);
+      totLabelCell.value = 'Total';
+      totLabelCell.font = { name: 'Arial', size: 10, bold: true };
+      totLabelCell.fill = fillSolid('FFEFEFEF');
+      totLabelCell.border = THIN_BORDER;
+
+      combinedBlock.slots.forEach((slot, slotIdx) => {
+        const col = startCol + slotIdx;
+        const colLtr = colIndexToLetter(col);
+        const cell = ws.getCell(pendingRow, col);
+        if (slot.available) {
+          const sumSlot = sides.reduce((acc, s) => acc + (s.todayBlock.slotTotals[slotIdx] || 0), 0);
+          cell.value = { formula: `SUM(${colLtr}${topStartRow + 2}:${colLtr}${topStartRow + 4})`, result: sumSlot };
+        } else {
+          cell.value = null;
+        }
+        cell.font = { name: 'Arial', size: 10, bold: true };
+        cell.fill = fillSolid('FFEFEFEF');
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        cell.border = THIN_BORDER;
+      });
+
+      const expColLtr = colIndexToLetter(exportCol);
+      const totalOpenAll = sides.reduce((acc, s) => acc + s.openOrders.length, 0);
+      const pendingCell = ws.getCell(pendingRow, exportCol);
+      pendingCell.value = { formula: `SUM(${expColLtr}${topStartRow + 2}:${expColLtr}${topStartRow + 4})`, result: totalOpenAll };
+      pendingCell.font = { name: 'Arial', size: 10, bold: true };
+      pendingCell.fill = fillSolid('FFE2EFDA');
+      pendingCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      pendingCell.border = THIN_BORDER;
+    }
+
     // ==================== 2. TRACKER INSTANT & SAME DAY (SEJAJAR KIRI-KANAN) ====================
     let sectionStartRow = pendingRow + 2;
     for (const type of types.slice(0, 2)) {
@@ -2585,6 +2821,16 @@
       if (idx > 0) allCols.push({ width: 4 }, { width: 4 });
       allCols.push(...singleSideCols);
     });
+    if (isSideBySide) {
+      allCols.push({ width: 4 }, { width: 4 }); // V..W spacer
+      allCols.push(
+        { width: 22 }, // X TYPE PENGIRIMAN
+        { width: 14 }, // Y 8:00
+        { width: 14 }, // Z 11:00
+        { width: 14 }, // AA 16:00
+        { width: 16 }  // AB Saat Ekspor
+      );
+    }
     ws.columns = allCols;
   }
 
@@ -2600,7 +2846,7 @@
     const blockColWidth = warehouses.length + 8; // Date, Keterangan, W gudang, 3 tipe, 2 RTS, Grand Total
     const CHANNEL_GAP = 2;
 
-    // Susun baris grup: tiap baris grup berisi 1 blok (single channel) atau 2 blok berdampingan (TikTok | Tokped)
+    // Susun baris grup: tiap baris grup berisi 1 blok (single channel) atau 3 blok berdampingan (TikTok | Tokped | Total)
     let rowGroups = [];
     if (channelSets) {
       const perChannelBrands = channelSets.map((ch) => {
@@ -2620,9 +2866,54 @@
           whColHeader: (whLabel) => `${ch.label} ${whLabel}`
         }));
       });
+      const combinedBrands = data.brandSummaries && data.brandSummaries.length > 0
+        ? data.brandSummaries
+        : [{ brand: data.activeBrandLabel, ...data.activeSummary }];
       const brandCount = Math.max(...perChannelBrands.map((arr) => arr.length), 1);
+      const srcBaseCols = channelSets.map((_, idx) => 2 + idx * (blockColWidth + CHANNEL_GAP));
+
       for (let i = 0; i < brandCount; i++) {
-        rowGroups.push(perChannelBrands.map((arr) => arr[i]).filter(Boolean));
+        const rowBlocks = perChannelBrands.map((arr) => arr[i]).filter(Boolean);
+        if (isSideBySide) {
+          const comb = combinedBrands[i] || { brand: data.activeBrandLabel, ...data.activeSummary };
+          const hasNamedBrand = comb.brand && comb.brand.toLowerCase() !== DEFAULT_BRAND_NAME.toLowerCase();
+          rowBlocks.push({
+            ...comb,
+            channelKey: 'TOTAL',
+            channelLabel: 'Total',
+            titleFill: 'FFFFE599',
+            whHdrFill: 'FFE2EFDA',
+            blockTitle: hasNamedBrand ? `Total · ${comb.brand}` : 'Total TikTok & Tokped',
+            whColHeader: (whLabel) => `Total ${whLabel}`,
+            formulaSourceBaseCols: srcBaseCols
+          });
+        }
+        rowGroups.push(rowBlocks);
+      }
+
+      if (isSideBySide && brandCount > 1) {
+        const allBrandRow = channelSets.map((ch) => ({
+          brand: 'Semua Brand',
+          ...ch.activeSummary,
+          channelKey: ch.key,
+          channelLabel: ch.label,
+          titleFill: ch.key === 'TOKPED' ? 'FFDCE6F2' : 'FFFFF2CC',
+          whHdrFill: ch.key === 'TOKPED' ? 'FFDCE6F2' : 'FFD9EAD3',
+          blockTitle: `${ch.label} · Semua Brand`,
+          whColHeader: (whLabel) => `${ch.label} ${whLabel}`
+        }));
+        allBrandRow.push({
+          brand: 'Semua Brand',
+          ...data.activeSummary,
+          channelKey: 'TOTAL',
+          channelLabel: 'Total',
+          titleFill: 'FFFFE599',
+          whHdrFill: 'FFE2EFDA',
+          blockTitle: 'Total TikTok & Tokped',
+          whColHeader: (whLabel) => `Total ${whLabel}`,
+          formulaSourceBaseCols: srcBaseCols
+        });
+        rowGroups.push(allBrandRow);
       }
     } else {
       const singleBlocks = (data.brandSummaries.length > 0
@@ -2712,9 +3003,16 @@
       summary.rows.forEach((rObj, idx) => {
         const r = startR + idx;
         const rowFill = !rObj.isBacklog ? 'FFFFF9E6' : null;
+        const srcBaseCols = summary.formulaSourceBaseCols;
         const writeNumCell = (colIdx, val) => {
           const c = ws.getCell(r, colIdx);
-          c.value = val;
+          if (srcBaseCols && srcBaseCols.length > 0) {
+            const offset = colIdx - baseCol;
+            const expr = srcBaseCols.map((sb) => `${colIndexToLetter(sb + offset)}${r}`).join('+');
+            c.value = { formula: expr, result: val };
+          } else {
+            c.value = val;
+          }
           c.numFmt = '#,##0;-#,##0;"-"';
           c.border = THIN_BORDER;
           c.alignment = { horizontal: 'center' };
@@ -2848,7 +3146,7 @@
       { width: 13 }, // Belum RTS
       { width: 15 }  // Grand Total
     ];
-    const sideCount = isSideBySide ? channelSets.length : 1;
+    const sideCount = isSideBySide ? channelSets.length + 1 : 1;
     const allCols = [{ width: 4 }]; // Col A
     for (let s = 0; s < sideCount; s++) {
       if (s > 0) allCols.push({ width: 4 }, { width: 4 });
@@ -2935,7 +3233,7 @@
         for (let c = baseCol; c <= endCol; c++) {
           ws.getCell(r, c).border = THIN_BORDER;
         }
-        return r + 1;
+        return { nextRow: r + 1, totalRow: null, count: 0, resiCount: 0 };
       }
 
       const firstDataRow = r;
@@ -3033,20 +3331,29 @@
         ws.getCell(r, c).border = THIN_BORDER;
       }
 
-      return r + 1;
+      return { nextRow: r + 1, totalRow: r, count: blk.orders.length, resiCount: resiFilledCount };
     };
 
+    const whStatsByRow = [];
     let row = 2;
     for (let wIdx = 0; wIdx < whCount; wIdx++) {
       let maxNextRow = row;
+      const perSideStats = [];
+      let whLabel = '';
       sides.forEach((side, sIdx) => {
         const blk = side.blocks[wIdx];
-        if (!blk) return;
+        if (!blk) {
+          perSideStats.push({ totalRow: null, count: 0, resiCount: 0 });
+          return;
+        }
+        if (!whLabel) whLabel = blk.label;
         const baseCol = 2 + sIdx * (BLOCK_STRIDE + CHANNEL_GAP);
         const prefix = side.label ? `${side.label.toUpperCase()} · ` : '';
-        const nextR = writeWarehouseInvoiceBlock(blk, row, baseCol, prefix);
-        if (nextR > maxNextRow) maxNextRow = nextR;
+        const res = writeWarehouseInvoiceBlock(blk, row, baseCol, prefix);
+        perSideStats.push(res);
+        if (res.nextRow > maxNextRow) maxNextRow = res.nextRow;
       });
+      whStatsByRow.push({ label: whLabel, perSideStats });
       row = maxNextRow + 1;
     }
 
@@ -3065,6 +3372,139 @@
       if (idx > 0) allCols.push({ width: 4 }, { width: 4 });
       allCols.push(...singleSideCols);
     });
+
+    // Ringkasan Total Invoice Gabungan per Gudang (TikTok + Tokped) di sebelah kanan (V..AA)
+    if (isSideBySide && whStatsByRow.length > 0) {
+      const totalBaseCol = 2 + sides.length * (BLOCK_STRIDE + CHANNEL_GAP); // V (22)
+      allCols.push({ width: 4 }, { width: 4 }); // T..U spacer
+      allCols.push(
+        { width: 18 }, // Gudang
+        { width: 12 }, // TikTok
+        { width: 12 }, // Tokped
+        { width: 15 }, // Total Invoice
+        { width: 16 }, // Barcode Terisi
+        { width: 16 }  // Diterima Gudang
+      );
+
+      const tikBaseCol = 2;
+      const tokBaseCol = 2 + (BLOCK_STRIDE + CHANNEL_GAP);
+      const tikInvLtr = colIndexToLetter(tikBaseCol + 3);  // E
+      const tikResiLtr = colIndexToLetter(tikBaseCol + 4); // F
+      const tikRecvLtr = colIndexToLetter(tikBaseCol + 6); // H
+      const tokInvLtr = colIndexToLetter(tokBaseCol + 3);  // O
+      const tokResiLtr = colIndexToLetter(tokBaseCol + 4); // P
+      const tokRecvLtr = colIndexToLetter(tokBaseCol + 6); // R
+
+      ws.mergeCells(2, totalBaseCol, 2, totalBaseCol + 5);
+      const tTitle = ws.getCell(2, totalBaseCol);
+      tTitle.value = 'TOTAL INVOICE PER GUDANG (TIKTOK + TOKPED)';
+      tTitle.font = { name: 'Calibri', size: 11, bold: true };
+      tTitle.alignment = { horizontal: 'center', vertical: 'middle' };
+      for (let c = totalBaseCol; c <= totalBaseCol + 5; c++) {
+        ws.getCell(2, c).fill = fillSolid('FFFFE599');
+        ws.getCell(2, c).border = THIN_BORDER;
+      }
+
+      const sumHeaders = [
+        { text: 'Gudang', fill: 'FFE2EFDA' },
+        { text: sides[0].label, fill: 'FFD9EAD3' },
+        { text: sides[1].label, fill: 'FFDCE6F2' },
+        { text: 'Total Invoice', fill: 'FFFFE599' },
+        { text: 'Barcode Terisi', fill: 'FFEFEFEF' },
+        { text: 'Diterima Gudang', fill: 'FFE2EFDA' }
+      ];
+      sumHeaders.forEach((h, i) => {
+        const c = ws.getCell(3, totalBaseCol + i);
+        c.value = h.text;
+        c.font = { name: 'Calibri', size: 10, bold: true };
+        c.fill = fillSolid(h.fill);
+        c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        c.border = THIN_BORDER;
+      });
+
+      const sumRefs = (tikRow, tikLtr, tokRow, tokLtr) => {
+        const parts = [];
+        if (tikRow) parts.push(`${tikLtr}${tikRow}`);
+        if (tokRow) parts.push(`${tokLtr}${tokRow}`);
+        return parts.length > 0 ? parts.join('+') : null;
+      };
+
+      const tikSumLtr = colIndexToLetter(totalBaseCol + 1); // W
+      const tokSumLtr = colIndexToLetter(totalBaseCol + 2); // X
+      let grandTik = 0;
+      let grandTok = 0;
+      let grandResi = 0;
+
+      whStatsByRow.forEach((item, idx) => {
+        const r = 4 + idx;
+        const tikS = item.perSideStats[0] || { totalRow: null, count: 0, resiCount: 0 };
+        const tokS = item.perSideStats[1] || { totalRow: null, count: 0, resiCount: 0 };
+        grandTik += tikS.count;
+        grandTok += tokS.count;
+        grandResi += tikS.resiCount + tokS.resiCount;
+
+        const cWh = ws.getCell(r, totalBaseCol + 0);
+        cWh.value = item.label;
+        cWh.font = { name: 'Calibri', size: 10, bold: true };
+        cWh.alignment = { horizontal: 'left', vertical: 'middle' };
+        cWh.border = THIN_BORDER;
+
+        const cTik = ws.getCell(r, totalBaseCol + 1);
+        cTik.value = tikS.totalRow ? { formula: `${tikInvLtr}${tikS.totalRow}`, result: tikS.count } : 0;
+        cTik.numFmt = '#,##0';
+        cTik.alignment = { horizontal: 'center', vertical: 'middle' };
+        cTik.border = THIN_BORDER;
+
+        const cTok = ws.getCell(r, totalBaseCol + 2);
+        cTok.value = tokS.totalRow ? { formula: `${tokInvLtr}${tokS.totalRow}`, result: tokS.count } : 0;
+        cTok.numFmt = '#,##0';
+        cTok.alignment = { horizontal: 'center', vertical: 'middle' };
+        cTok.border = THIN_BORDER;
+
+        const cTot = ws.getCell(r, totalBaseCol + 3);
+        cTot.value = { formula: `${tikSumLtr}${r}+${tokSumLtr}${r}`, result: tikS.count + tokS.count };
+        cTot.numFmt = '#,##0';
+        cTot.font = { name: 'Calibri', size: 10, bold: true };
+        cTot.fill = fillSolid('FFFFF9E6');
+        cTot.alignment = { horizontal: 'center', vertical: 'middle' };
+        cTot.border = THIN_BORDER;
+
+        const resiExpr = sumRefs(tikS.totalRow, tikResiLtr, tokS.totalRow, tokResiLtr);
+        const cResi = ws.getCell(r, totalBaseCol + 4);
+        cResi.value = resiExpr ? { formula: resiExpr, result: tikS.resiCount + tokS.resiCount } : 0;
+        cResi.numFmt = '#,##0';
+        cResi.alignment = { horizontal: 'center', vertical: 'middle' };
+        cResi.border = THIN_BORDER;
+
+        const recvExpr = sumRefs(tikS.totalRow, tikRecvLtr, tokS.totalRow, tokRecvLtr);
+        const cRecv = ws.getCell(r, totalBaseCol + 5);
+        cRecv.value = recvExpr ? { formula: recvExpr, result: 0 } : 0;
+        cRecv.numFmt = '#,##0';
+        cRecv.alignment = { horizontal: 'center', vertical: 'middle' };
+        cRecv.border = THIN_BORDER;
+      });
+
+      const lastSumRow = 3 + whStatsByRow.length;
+      const grandRow = lastSumRow + 1;
+      const cGrandLbl = ws.getCell(grandRow, totalBaseCol + 0);
+      cGrandLbl.value = 'Total Semua';
+      cGrandLbl.font = { name: 'Calibri', size: 10, bold: true };
+      cGrandLbl.fill = fillSolid('FFEFEFEF');
+      cGrandLbl.border = THIN_BORDER;
+
+      [grandTik, grandTok, grandTik + grandTok, grandResi, 0].forEach((val, i) => {
+        const colIdx = totalBaseCol + 1 + i;
+        const colLtr = colIndexToLetter(colIdx);
+        const c = ws.getCell(grandRow, colIdx);
+        c.value = { formula: `SUM(${colLtr}4:${colLtr}${lastSumRow})`, result: val };
+        c.numFmt = '#,##0';
+        c.font = { name: 'Calibri', size: 10, bold: true };
+        c.fill = fillSolid(i === 2 ? 'FFE2EFDA' : 'FFEFEFEF');
+        c.alignment = { horizontal: 'center', vertical: 'middle' };
+        c.border = THIN_BORDER;
+      });
+    }
+
     ws.columns = allCols;
   }
 
@@ -3250,8 +3690,12 @@
     const data = computeBacklogData();
     if (!data) return;
     const channelSets = getSideBySideChannels(data);
+    const isSideBySide = Boolean(channelSets && channelSets.length > 1);
     const sides = channelSets
-      ? channelSets.map((ch) => ({ label: ch.label, blk: ch.tiktokDailyBlocks[0], total: ch.nomerPesananList.length }))
+      ? [
+          ...channelSets.map((ch) => ({ label: ch.label, blk: ch.tiktokDailyBlocks[0], total: ch.nomerPesananList.length })),
+          ...(isSideBySide ? [{ label: 'TOTAL', blk: data.tiktokDailyBlocks[0], total: data.nomerPesananList.length }] : [])
+        ]
       : [{ label: '', blk: data.tiktokDailyBlocks[0], total: data.nomerPesananList.length }];
 
     const rDate = [];
@@ -3852,6 +4296,55 @@
 
     let bodyGridHtml = '';
     if (isSideBySide) {
+      const tikCh = channelSets[0];
+      const tokCh = channelSets[1];
+      const types = ['INSTANT', 'SAME DAY', 'REGULER'];
+      const totalSummaryRows = types.map((tp) => {
+        const t1 = tikCh.rtsSummary.byType[tp];
+        const t2 = tokCh.rtsSummary.byType[tp];
+        return `
+          <tr>
+            <td class="font-bold">${tp}</td>
+            <td class="text-center">${t1.total}</td>
+            <td class="text-center">${t2.total}</td>
+            <td class="text-center font-bold">${t1.total + t2.total}</td>
+            <td class="text-center">${t1.rtsDone + t2.rtsDone}</td>
+            <td class="text-center">${t1.rtsPending + t2.rtsPending}</td>
+          </tr>`;
+      }).join('');
+      const combinedSummaryBox = `
+        <div class="sheet-box" style="margin-bottom: 14px;">
+          <div class="sheet-box-title hdr-total">
+            <span>Total TikTok &amp; Tokped (${rts.total})</span>
+            <small>Kolom BJ – BO · Gabungan</small>
+          </div>
+          <div class="table-scroll">
+            <table class="excel-table compact" aria-label="Total Gabungan TikTok dan Tokped">
+              <thead>
+                <tr>
+                  <th class="hdr-green">Tipe Pengiriman</th>
+                  <th class="hdr-green text-center">${escapeHtml(tikCh.label)}</th>
+                  <th class="hdr-tokped text-center">${escapeHtml(tokCh.label)}</th>
+                  <th class="hdr-total text-center">Total</th>
+                  <th class="hdr-green text-center">Sudah RTS</th>
+                  <th class="hdr-yellow text-center">Belum RTS</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${totalSummaryRows}
+                <tr class="sum-row">
+                  <th scope="row">Total</th>
+                  <td class="text-center font-bold">${tikCh.rtsSummary.total}</td>
+                  <td class="text-center font-bold">${tokCh.rtsSummary.total}</td>
+                  <td class="text-center font-bold cell-grand-total">${rts.total}</td>
+                  <td class="text-center font-bold">${rts.rtsDone}</td>
+                  <td class="text-center font-bold">${rts.rtsPending}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+
       const colBlocksHtml = channelSets.map((ch, idx) => {
         const baseCol = 2 + idx * 30;
         const colRange = (s, e) => `${colIndexToLetter(baseCol + s)} – ${colIndexToLetter(baseCol + e)}`;
@@ -3869,7 +4362,7 @@
             ${showReguler ? renderCategoryTable('Reguler', chReg, ch.rtsSummary.byType.REGULER, colRange(22, 27), 'hdr-gray', pfx) : ''}
           </div>`;
       }).join('');
-      bodyGridHtml = `<div class="channel-side-by-side-grid">${colBlocksHtml}</div>`;
+      bodyGridHtml = `${combinedSummaryBox}<div class="channel-side-by-side-grid">${colBlocksHtml}</div>`;
     } else {
       const filteredMain = data.nomerPesananList.filter(matchOrder);
       const filteredInstant = data.ordersByType.INSTANT.filter(matchOrder);
@@ -4129,10 +4622,24 @@
         </div>`;
     }
 
+    const topSides = isSideBySide
+      ? [
+          ...sides,
+          {
+            key: 'TOTAL',
+            label: 'Total',
+            hdrClass: 'hdr-total',
+            colHint: 'Kolom X – AB',
+            block: data.tiktokDailyBlocks[0],
+            openOrders: data.nomerPesananList || []
+          }
+        ]
+      : sides;
+
     const contentHtml = isSideBySide
       ? `
-        <div class="channel-side-by-side-grid" style="margin-bottom: 16px;">
-          ${sides.map((s) => renderTopCheckpointCard(s)).join('')}
+        <div class="channel-triple-grid" style="margin-bottom: 16px;">
+          ${topSides.map((s) => renderTopCheckpointCard(s)).join('')}
         </div>
         <div class="channel-side-by-side-grid" style="margin-bottom: 16px;">
           ${sides.map((s) => renderTrackerCard(s, 'INSTANT')).join('')}
@@ -4204,9 +4711,45 @@
           whColHeader: (whLabel) => `${ch.label} ${whLabel}`
         }));
       });
+      const combinedBrands = data.brandSummaries && data.brandSummaries.length > 0
+        ? data.brandSummaries
+        : [{ brand: data.activeBrandLabel, ...data.activeSummary }];
       const brandCount = Math.max(...perChannelBrands.map((arr) => arr.length), 1);
       for (let i = 0; i < brandCount; i++) {
-        rowGroups.push(perChannelBrands.map((arr) => arr[i]).filter(Boolean));
+        const pair = perChannelBrands.map((arr) => arr[i]).filter(Boolean);
+        let totalBlock = null;
+        if (isSideBySide) {
+          const comb = combinedBrands[i] || { brand: data.activeBrandLabel, ...data.activeSummary };
+          const hasNamedBrand = comb.brand && comb.brand.toLowerCase() !== DEFAULT_BRAND_NAME.toLowerCase();
+          totalBlock = {
+            ...comb,
+            titleHdrClass: 'hdr-total',
+            subHdrClass: 'hdr-green',
+            blockTitle: hasNamedBrand ? `Total · ${comb.brand}` : 'Total TikTok & Tokped',
+            whColHeader: (whLabel) => `Total ${whLabel}`
+          };
+        }
+        rowGroups.push({ pair, totalBlock });
+      }
+      if (isSideBySide && brandCount > 1) {
+        rowGroups.push({
+          pair: channelSets.map((ch) => ({
+            brand: 'Semua Brand',
+            ...ch.activeSummary,
+            titleHdrClass: ch.key === 'TOKPED' ? 'hdr-tokped' : 'yellow-hdr',
+            subHdrClass: ch.key === 'TOKPED' ? 'hdr-tokped' : 'hdr-green',
+            blockTitle: `${ch.label} · Semua Brand`,
+            whColHeader: (whLabel) => `${ch.label} ${whLabel}`
+          })),
+          totalBlock: {
+            brand: 'Semua Brand',
+            ...data.activeSummary,
+            titleHdrClass: 'hdr-total',
+            subHdrClass: 'hdr-green',
+            blockTitle: 'Total TikTok & Tokped',
+            whColHeader: (whLabel) => `Total ${whLabel}`
+          }
+        });
       }
     } else {
       const singleBlocks = (data.brandSummaries.length > 0
@@ -4219,7 +4762,7 @@
         blockTitle: b.brand,
         whColHeader: (whLabel) => cfg.warehouseColLabel(b.brand, whLabel)
       }));
-      rowGroups = singleBlocks.map((b) => [b]);
+      rowGroups = singleBlocks.map((b) => ({ pair: [b], totalBlock: null }));
     }
 
     const renderSingleSummaryCard = (summary, colIdxOffset) => {
@@ -4325,9 +4868,12 @@
     };
 
     const blocksHtml = rowGroups
-      .map((pair) => {
+      .map(({ pair, totalBlock }) => {
         if (isSideBySide && pair.length > 1) {
-          return `<div class="channel-side-by-side-grid">${pair.map((s, idx) => renderSingleSummaryCard(s, idx)).join('')}</div>`;
+          const totalCardHtml = totalBlock ? renderSingleSummaryCard(totalBlock, 2) : '';
+          return `
+            <div class="channel-side-by-side-grid">${pair.map((s, idx) => renderSingleSummaryCard(s, idx)).join('')}</div>
+            ${totalCardHtml}`;
         }
         return renderSingleSummaryCard(pair[0], 0);
       })
@@ -4440,7 +4986,61 @@
 
     let blocksHtml = '';
     if (isSideBySide) {
-      blocksHtml = visibleWhKeys.map((whKey) => {
+      let grandTik = 0;
+      let grandTok = 0;
+      let grandResi = 0;
+      const summaryRowsHtml = visibleWhKeys.map((whKey) => {
+        const tikBlk = (channelSets[0].invoiceBlocks || []).find((b) => b.key === whKey);
+        const tokBlk = (channelSets[1].invoiceBlocks || []).find((b) => b.key === whKey);
+        const tikOrders = (tikBlk?.orders || []).filter(matchOrder);
+        const tokOrders = (tokBlk?.orders || []).filter(matchOrder);
+        const resiCnt = [...tikOrders, ...tokOrders].filter((o) => Boolean(o.trackingId && o.trackingId !== '-')).length;
+        const label = tikBlk?.label || tokBlk?.label || whKey;
+        grandTik += tikOrders.length;
+        grandTok += tokOrders.length;
+        grandResi += resiCnt;
+        return `
+          <tr>
+            <td class="font-bold">${escapeHtml(label)}</td>
+            <td class="text-center">${tikOrders.length}</td>
+            <td class="text-center">${tokOrders.length}</td>
+            <td class="text-center font-bold">${tikOrders.length + tokOrders.length}</td>
+            <td class="text-center">${resiCnt}</td>
+          </tr>`;
+      }).join('');
+
+      const invoiceTotalCard = `
+        <div class="sheet-box">
+          <div class="sheet-box-title hdr-total">
+            <span>TOTAL INVOICE PER GUDANG (TIKTOK + TOKPED)</span>
+            <small>Kolom V – AA · Gabungan</small>
+          </div>
+          <div class="table-scroll">
+            <table class="excel-table compact" aria-label="Total Invoice per Gudang">
+              <thead>
+                <tr>
+                  <th class="hdr-green">Gudang</th>
+                  <th class="hdr-green text-center">${escapeHtml(channelSets[0].label)}</th>
+                  <th class="hdr-tokped text-center">${escapeHtml(channelSets[1].label)}</th>
+                  <th class="hdr-total text-center">Total Invoice</th>
+                  <th class="hdr-gray text-center">Barcode Terisi</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${summaryRowsHtml}
+                <tr class="sum-row">
+                  <th scope="row">Total Semua</th>
+                  <td class="text-center font-bold">${grandTik}</td>
+                  <td class="text-center font-bold">${grandTok}</td>
+                  <td class="text-center font-bold cell-grand-total">${grandTik + grandTok}</td>
+                  <td class="text-center font-bold">${grandResi}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+
+      const warehousePairsHtml = visibleWhKeys.map((whKey) => {
         const pairCards = channelSets.map((ch, idx) => {
           const blk = (ch.invoiceBlocks || []).find((b) => b.key === whKey);
           if (!blk) return '';
@@ -4449,6 +5049,8 @@
         }).join('');
         return `<div class="channel-side-by-side-grid">${pairCards}</div>`;
       }).join('');
+
+      blocksHtml = `${invoiceTotalCard}${warehousePairsHtml}`;
     } else {
       const singleLabel = channelSets && channelSets.length === 1 ? channelSets[0].label : '';
       const visibleBlocks = allBlocks.filter((b) => whFilter === 'ALL' || b.key === whFilter);

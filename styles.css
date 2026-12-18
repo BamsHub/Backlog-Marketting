@@ -609,6 +609,7 @@ code {
 .hdr-gray { background: var(--quiet); }
 .hdr-jogja { background: #e8eff7; }
 .hdr-tokped { background: #e4eef7; }
+.hdr-total { background: #f5ebc9; }
 .hdr-makassar { background: #f6eaee; }
 .hdr-medan { background: #efebf7; }
 
@@ -1194,6 +1195,13 @@ code {
   gap: 14px;
 }
 
+.channel-triple-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px;
+}
+
 .channel-col-stack {
   display: grid;
   gap: 14px;
@@ -1205,7 +1213,7 @@ code {
 }
 
 @media (max-width: 1080px) {
-  .split-sheet-grid, .channel-side-by-side-grid, .po-top-grid { grid-template-columns: minmax(0, 1fr); }
+  .split-sheet-grid, .channel-side-by-side-grid, .channel-triple-grid, .po-top-grid { grid-template-columns: minmax(0, 1fr); }
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
