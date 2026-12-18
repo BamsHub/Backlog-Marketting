@@ -17,6 +17,8 @@
   --radius: 14px;
 }
 
+html { scrollbar-gutter: stable; }
+
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
@@ -402,18 +404,19 @@ code {
   margin-bottom: 14px;
   padding: 13px 16px;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  align-items: flex-end;
+  justify-content: flex-start;
   gap: 14px 20px;
   flex-wrap: wrap;
 }
 
 .control-group, .export-format-box { display: grid; gap: 4px; min-width: 0; }
+.control-group { flex: 0 0 auto; }
 .ctrl-label, .mini-label { font-size: 13px; font-weight: 650; }
 .ctrl-label, .sub-note { color: var(--muted); }
 .sub-note { max-width: 58ch; font-size: 12px; }
-.date-ctrl-row, .export-group { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.export-group { flex-wrap: wrap; gap: 12px; }
+.date-ctrl-row, .export-group { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
+.export-group { margin-left: auto; flex-wrap: wrap; gap: 12px; }
 
 .date-input, .format-select, .search-input, .mini-label select, .brand-input {
   min-width: 0;
@@ -449,7 +452,17 @@ code {
   height: 18px;
 }
 .btn-download strong, .btn-download small { display: block; }
-.btn-download small { color: #e8f1e9; font-size: 11px; font-weight: 500; }
+.btn-download small {
+  color: #e8f1e9;
+  font-size: 11px;
+  font-weight: 500;
+  width: 248px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 
 .warning-banner {
   margin: 0 0 14px;
@@ -1093,6 +1106,7 @@ code {
 .channel-pills {
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 4px;
   padding: 3px;
   border: 1px solid var(--line);
@@ -1103,16 +1117,20 @@ code {
 .channel-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex: none;
   gap: 5px;
-  min-height: 30px;
-  padding: 4px 10px;
+  height: 30px;
+  padding: 0 10px;
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
   color: var(--muted);
   font-size: 12.5px;
   font-weight: 650;
+  line-height: 1;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease;
 }
@@ -1189,7 +1207,8 @@ code {
   .intro-break { display: none; }
   .empty-guide { margin-top: 22px; }
   .upload-card:has(.file-chip) { padding: 12px; }
-  .export-format-box, .export-group { width: 100%; }
+  .export-format-box, .export-group { width: 100%; margin-left: 0; }
+  .btn-download small { width: auto; }
   .control-bar { align-items: stretch; }
   .search-input { width: min(240px, 100%); }
   .tab-btn { justify-content: flex-start; font-size: 13px; }
