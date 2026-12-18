@@ -137,31 +137,37 @@
     }
   ];
 
+  function formatChannelBrand(channelName, brand) {
+    const clean = normalizeBrandName(brand);
+    if (!clean || clean.toLowerCase() === DEFAULT_BRAND_NAME.toLowerCase()) return channelName;
+    return `${channelName} ${clean}`;
+  }
+
   const PAGE_CONFIGS = {
     tiktok: {
       id: 'tiktok',
       navLabel: 'TikTok & Tokopedia',
       channelLabel: 'TikTok Shop & Tokopedia · Template OrderSKUList',
       heroTitleHtml: 'Rekap pesanan<br class="intro-break" /> TikTok &amp; Tokopedia',
-      heroSubtitle: 'Upload file raw OrderSKUList dari TikTok Seller Center, cek prioritas Instant dan Same Day, lalu unduh rekap Excel.',
+      heroSubtitle: 'Upload file raw OrderSKUList dari TikTok Seller Center, pisahkan otomatis backlog TikTok & Tokped, lalu unduh rekap Excel.',
       dropTitle: 'Tarik file pesanan TikTok ke sini',
       dropSubtitle: 'Template raw TikTok Seller Center · Sheet OrderSKUList (.xlsx, .xls, atau .csv).',
       guideHeading: 'Cara pakai — Template TikTok & Tokopedia',
       step1Title: 'Ambil file pesanan',
       step1DescHtml: 'Ekspor <em>All Orders</em> atau <em>To Ship</em> (sheet <code>OrderSKUList</code>) dari TikTok Seller Center.',
-      step2Title: 'Cek backlog 7 hari & RTS',
-      step2Desc: 'Backlog otomatis mencakup 7 hari ke belakang (H-7 s/d Hari Ini) beserta jam cek 08:00, 11:00, dan 16:00 WIB.',
+      step2Title: 'Pisah TikTok & Tokped otomatis',
+      step2Desc: 'Backlog 7 hari (H-7 s/d Hari Ini), jam cek 08:00/11:00/16:00 WIB, dan RTS dipisahkan otomatis per channel TikTok dan Tokped.',
       step3Title: 'Unduh rekap Excel',
-      step3Desc: 'Daftar Instant, Same Day, Reguler & RTS, BACK LOG TIKTOK, rekap semua gudang, dan Sheet Invoice per gudang tersedia di satu file.',
+      step3Desc: 'Sheet Nomer pesanan, BACK LOG TIKTOK & BACK LOG TOKPED, rekap Backlog TikTok & Tokped per gudang, dan Invoice tersedia di satu file.',
       refDateNote: '',
-      opt2SheetLabel: '2 sheet · Pesanan dan TikTok',
-      backlogTabLabel: 'Backlog TikTok',
+      opt2SheetLabel: '2 sheet · Pesanan dan TikTok/Tokped',
+      backlogTabLabel: 'Backlog TikTok & Tokped',
       backlogSheetName: 'BACK LOG TIKTOK',
       openStatusLabel: 'To ship',
       rtsColumnLabel: 'RTS Time',
-      exportFilePrefix: 'Backlog Marketplace',
-      masterChannelPrefix: (brand) => `Tiktok & Tokopedia ${brand}`,
-      warehouseColLabel: (brand, region) => `Tiktok ${brand} & Tokopedia ${brand} ${region}`
+      exportFilePrefix: 'Backlog TikTok & Tokped',
+      masterChannelPrefix: () => 'TikTok & Tokped',
+      warehouseColLabel: (_brand, region) => `TikTok ${region}`
     },
     shopee: {
       id: 'shopee',
@@ -185,8 +191,8 @@
       openStatusLabel: 'Perlu Dikirim',
       rtsColumnLabel: 'RTS / Atur Kirim',
       exportFilePrefix: 'Backlog Shopee',
-      masterChannelPrefix: (brand) => `Shopee ${brand}`,
-      warehouseColLabel: (brand, region) => `Shopee ${brand} ${region}`
+      masterChannelPrefix: (brand) => formatChannelBrand('Shopee', brand),
+      warehouseColLabel: (brand, region) => `${formatChannelBrand('Shopee', brand)} ${region}`
     },
     blibli: {
       id: 'blibli',
@@ -210,8 +216,8 @@
       openStatusLabel: 'Diterima / Menunggu Kurir',
       rtsColumnLabel: 'RTS / Kurir',
       exportFilePrefix: 'Backlog Blibli',
-      masterChannelPrefix: (brand) => `Blibli ${brand}`,
-      warehouseColLabel: (brand, region) => `Blibli ${brand} ${region}`
+      masterChannelPrefix: (brand) => formatChannelBrand('Blibli', brand),
+      warehouseColLabel: (brand, region) => `${formatChannelBrand('Blibli', brand)} ${region}`
     },
     lazada: {
       id: 'lazada',
@@ -235,8 +241,8 @@
       openStatusLabel: 'Packed / Ready to Ship',
       rtsColumnLabel: 'RTS Time',
       exportFilePrefix: 'Backlog Lazada',
-      masterChannelPrefix: (brand) => `Lazada ${brand}`,
-      warehouseColLabel: (brand, region) => `Lazada ${brand} ${region}`
+      masterChannelPrefix: (brand) => formatChannelBrand('Lazada', brand),
+      warehouseColLabel: (brand, region) => `${formatChannelBrand('Lazada', brand)} ${region}`
     }
   };
 
@@ -247,6 +253,7 @@
       autoRefDate: true,
       activeTab: 'nomer-pesanan', // 'nomer-pesanan' | 'backlog-tiktok' | 'rekap-backlog'
       brandFilter: 'ALL',
+      channelFilter: 'ALL', // 'ALL' | 'TIKTOK' | 'TOKPED' (khusus halaman TikTok & Tokopedia)
       sameDayMode: 'all', // 'all' | 'instant' | 'sameday' | 'reguler'
       includeInterSlotDone: false, // Tampilkan juga Instant/SameDay yang masuk & selesai di sela jam checkpoint
       includeOlderThanH2: false, // Ikutsertakan order terbuka yang lebih lama dari H-2 pada Nomer pesanan
@@ -418,7 +425,14 @@
   function getOutputExcelFilename(nowMs = Date.now(), pageId = activePage) {
     const wib = getTodayWibParts(nowMs);
     const cfg = getPageConfig(pageId);
-    return `${cfg.exportFilePrefix} ${wib.dateFullId} ${wib.timeDot} WIB.xlsx`;
+    let prefix = cfg.exportFilePrefix;
+    if (pageId === 'tiktok') {
+      const cf = pagesState.tiktok.channelFilter || 'ALL';
+      if (cf === 'TIKTOK') prefix = 'Backlog TikTok';
+      else if (cf === 'TOKPED') prefix = 'Backlog Tokped';
+      else prefix = 'Backlog TikTok & Tokped';
+    }
+    return `${prefix} ${wib.dateFullId} ${wib.timeDot} WIB.xlsx`;
   }
 
   function checkpointEpochMs(dateKey, hour) {
@@ -1130,6 +1144,19 @@
     return candidates[0];
   }
 
+  function classifyTikTokSubChannel(purchaseChannel, tokopediaInvoice, filename = '') {
+    const pc = normalizeHeader(purchaseChannel);
+    if (pc.includes('tokopedia') || pc.includes('tokped')) return 'TOKPED';
+    if (tokopediaInvoice && String(tokopediaInvoice).trim() && String(tokopediaInvoice).trim() !== '-') return 'TOKPED';
+    if (pc.includes('tiktok') || pc.includes('tik tok')) return 'TIKTOK';
+    if (/tokopedia|tokped/i.test(String(filename || ''))) return 'TOKPED';
+    return 'TIKTOK';
+  }
+
+  function formatSubChannelLabel(subChannel) {
+    return subChannel === 'TOKPED' ? 'Tokped' : 'TikTok';
+  }
+
   function pickCol(headerMap, aliases) {
     for (const alias of aliases) {
       if (headerMap[alias] !== undefined) return headerMap[alias];
@@ -1201,7 +1228,8 @@
       sellerSku: pickCol(headerMap, ['seller sku', 'sku reference no.', 'parent sku reference no.', 'nomor referensi sku', 'sku induk', 'sku penjual', 'sellersku', 'sku seller']),
       brandCol: pickCol(headerMap, ['brand', 'merek', 'nama brand', 'shop name', 'store name', 'nama toko', 'seller name', 'nama seller']),
       quantity: pickCol(headerMap, ['quantity', 'jumlah', 'total produk']),
-      orderChannel: pickCol(headerMap, ['order channel', 'purchase channel', 'kanal pesanan', 'tipe pesanan']),
+      purchaseChannel: pickCol(headerMap, ['purchase channel', 'saluran pembelian', 'kanal pembelian', 'channel pembelian', 'sales channel', 'channel']),
+      orderChannel: pickCol(headerMap, ['order channel', 'kanal pesanan', 'tipe pesanan']),
       tokopediaInvoice: pickCol(headerMap, ['tokopedia invoice number'])
     };
 
@@ -1321,7 +1349,15 @@
       const sellerSku = cols.sellerSku >= 0 ? getCellString(sheet, r, cols.sellerSku) : '';
       const rawBrandVal = cols.brandCol >= 0 ? normalizeBrandName(getCellString(sheet, r, cols.brandCol)) : '';
       const qtyVal = cols.quantity >= 0 ? parseInt(getCellString(sheet, r, cols.quantity), 10) || 1 : 1;
+      const purchaseChannel = cols.purchaseChannel >= 0 ? getCellString(sheet, r, cols.purchaseChannel) : '';
       const orderChannel = cols.orderChannel >= 0 ? getCellString(sheet, r, cols.orderChannel) : '';
+      const tokopediaInvoice = cols.tokopediaInvoice >= 0 ? getCellString(sheet, r, cols.tokopediaInvoice) : '';
+      const subChannel = platform === 'tiktok'
+        ? classifyTikTokSubChannel(purchaseChannel, tokopediaInvoice, filename)
+        : platform.toUpperCase();
+      const subChannelLabel = platform === 'tiktok'
+        ? formatSubChannelLabel(subChannel)
+        : getPageConfig(platform).navLabel;
 
       if (rawBrandVal && rawBrandVal !== '-') {
         explicitBrands.set(rawBrandVal, (explicitBrands.get(rawBrandVal) || 0) + 1);
@@ -1359,6 +1395,9 @@
           deliveryTypeValues: Array.from(new Set(deliveryTypeValues)),
           providerValues: Array.from(new Set(providerValues)),
           deliveryCategory: classifyDeliveryType(deliveryTypeValues, providerValues, platform),
+          purchaseChannel,
+          subChannel,
+          subChannelLabel,
           orderChannel,
           skuLines: 1,
           totalQty: qtyVal,
@@ -1397,6 +1436,13 @@
           if (!existing.providerValues.includes(v)) existing.providerValues.push(v);
         }
         existing.deliveryCategory = classifyDeliveryType(existing.deliveryTypeValues, existing.providerValues, existing.platform);
+        if (!existing.purchaseChannel && purchaseChannel) {
+          existing.purchaseChannel = purchaseChannel;
+          if (existing.platform === 'tiktok') {
+            existing.subChannel = classifyTikTokSubChannel(purchaseChannel, tokopediaInvoice, filename);
+            existing.subChannelLabel = formatSubChannelLabel(existing.subChannel);
+          }
+        }
         const rtsInfo = buildOrderRtsInfo(existing.platform, existing.isToShip, existing.rtsTs, existing.trackingId, existing.pickupMode, existing.orderStatus);
         existing.isRtsReady = rtsInfo.isRtsReady;
         existing.rtsDisplayLabel = rtsInfo.rtsDisplayLabel;
@@ -1691,51 +1737,21 @@
     const checkDateSet = new Set(checkDates);
     const minDateKey = checkDates[0];
 
-    // Pilih koleksi order sesuai filter brand aktif untuk Sheet 1 (Nomer pesanan) & Sheet 2 (BACK LOG TIKTOK)
-    const activeOrdersIter =
+    // Pilih koleksi order sesuai filter brand aktif
+    const baseOrdersIter =
       state.brandFilter === 'ALL'
         ? Array.from(allOrders.values())
         : Array.from((byBrand.get(state.brandFilter) || new Map()).values());
     const activeBrandLabel =
       state.brandFilter === 'ALL' ? formatBrandListLabel(brandOrder) : state.brandFilter;
 
-    // Cek order "To ship" di rentang [H-2 .. H] dan yang lebih lama dari H-2
-    const toShipInWindow = [];
-    const toShipOlderThanH2 = [];
-    const toShipFuture = [];
-
-    for (const ord of activeOrdersIter) {
-      if (!ord.isToShip) continue;
-      if (checkDateSet.has(ord.dateKey)) {
-        toShipInWindow.push(ord);
-      } else if (ord.dateKey < minDateKey) {
-        toShipOlderThanH2.push(ord);
-      } else if (ord.dateKey > refDateKey) {
-        toShipFuture.push(ord);
-      }
-    }
-
-    // Urutkan terbaru ke terlama (sesuai file Backlog Enesis 10 Desember 2026.xlsx)
+    // Urutkan terbaru ke terlama
     const sortNewestFirst = (a, b) => {
       if (b.createdTs.epochMs !== a.createdTs.epochMs) {
         return b.createdTs.epochMs - a.createdTs.epochMs;
       }
       return b.orderId.localeCompare(a.orderId);
     };
-
-    toShipInWindow.sort(sortNewestFirst);
-    toShipOlderThanH2.sort(sortNewestFirst);
-
-    const nomerPesananList = state.includeOlderThanH2
-      ? [...toShipInWindow, ...toShipOlderThanH2]
-      : [...toShipInWindow];
-
-    const ordersByType = {
-      INSTANT: nomerPesananList.filter((order) => order.deliveryCategory === 'INSTANT'),
-      'SAME DAY': nomerPesananList.filter((order) => order.deliveryCategory === 'SAME DAY'),
-      REGULER: nomerPesananList.filter((order) => order.deliveryCategory === 'REGULER')
-    };
-    const rtsSummary = computeRtsBreakdown(nomerPesananList);
 
     const nowWibMs = Date.now() + WIB_OFFSET_MS;
     const todayWibKey = new Date(nowWibMs).toISOString().slice(0, 10);
@@ -1809,11 +1825,133 @@
       return { rows, totals, backlogTotals, currentDayRow };
     }
 
-    const activeSummary = buildBrandSummary(activeOrdersIter);
-    const brandSummaries = brandOrder.map((brand) => {
-      const summary = buildBrandSummary(Array.from((byBrand.get(brand) || new Map()).values()));
-      return { brand, ...summary };
-    });
+    const tiktokSnapshot = getTiktokSnapshot(state.files, refDateKey);
+    const tiktokCutoffMs = tiktokSnapshot ? tiktokSnapshot.epochMs : nowWibMs;
+    const cutoffIso = tiktokSnapshot ? new Date(tiktokCutoffMs).toISOString() : '';
+
+    function buildSubsetMetrics(subsetOrders, brandFilterFn) {
+      const inWin = [];
+      const older = [];
+      const future = [];
+      for (const ord of subsetOrders) {
+        if (!ord.isToShip) continue;
+        if (checkDateSet.has(ord.dateKey)) inWin.push(ord);
+        else if (ord.dateKey < minDateKey) older.push(ord);
+        else if (ord.dateKey > refDateKey) future.push(ord);
+      }
+      inWin.sort(sortNewestFirst);
+      older.sort(sortNewestFirst);
+
+      const openList = state.includeOlderThanH2 ? [...inWin, ...older] : [...inWin];
+      const byType = {
+        INSTANT: openList.filter((order) => order.deliveryCategory === 'INSTANT'),
+        'SAME DAY': openList.filter((order) => order.deliveryCategory === 'SAME DAY'),
+        REGULER: openList.filter((order) => order.deliveryCategory === 'REGULER')
+      };
+      const rts = computeRtsBreakdown(openList);
+      const summary = buildBrandSummary(subsetOrders);
+      const brandSums = brandOrder.map((brand) => {
+        const list = Array.from((byBrand.get(brand) || new Map()).values()).filter(brandFilterFn);
+        return { brand, ...buildBrandSummary(list) };
+      });
+      const winOrders = subsetOrders.filter((ord) =>
+        state.includeOlderThanH2 ? ord.dateKey <= refDateKey : checkDateSet.has(ord.dateKey)
+      );
+      const dailyBlocks = buildTiktokDailyBlocks(
+        winOrders,
+        refDateKey,
+        tiktokCutoffMs,
+        openList,
+        activeWarehouses
+      );
+      const invBlocks = activeWarehouses.map((wh) => {
+        const whOrders = openList.filter((o) => (o.warehouseRegion || 'JKT') === wh.key);
+        const rawNames = Array.from(
+          new Set(whOrders.map((o) => o.warehouseName).filter((name) => name && name !== '-'))
+        );
+        return { key: wh.key, label: wh.label, rawNames, orders: whOrders };
+      });
+      return {
+        toShipInWindow: inWin,
+        toShipOlderThanH2: older,
+        toShipFuture: future,
+        nomerPesananList: openList,
+        ordersByType: byType,
+        rtsSummary: rts,
+        activeSummary: summary,
+        brandSummaries: brandSums,
+        tiktokDailyBlocks: dailyBlocks,
+        invoiceBlocks: invBlocks
+      };
+    }
+
+    let channelCounts = null;
+    let channelDatasets = null;
+    const activeChannelFilter = activePage === 'tiktok' ? (state.channelFilter || 'ALL') : 'ALL';
+
+    if (activePage === 'tiktok') {
+      const tiktokAll = baseOrdersIter.filter((o) => (o.subChannel || 'TIKTOK') === 'TIKTOK');
+      const tokpedAll = baseOrdersIter.filter((o) => o.subChannel === 'TOKPED');
+      const tiktokMetrics = buildSubsetMetrics(tiktokAll, (o) => (o.subChannel || 'TIKTOK') === 'TIKTOK');
+      const tokpedMetrics = buildSubsetMetrics(tokpedAll, (o) => o.subChannel === 'TOKPED');
+
+      const tiktokDataset = {
+        key: 'TIKTOK',
+        label: 'TikTok',
+        nomerSheetName: 'Nomer pesanan TikTok',
+        backlogSheetName: 'BACK LOG TIKTOK',
+        invoiceSheetName: 'Invoice TikTok',
+        ...tiktokMetrics
+      };
+      const tokpedDataset = {
+        key: 'TOKPED',
+        label: 'Tokped',
+        nomerSheetName: 'Nomer pesanan Tokped',
+        backlogSheetName: 'BACK LOG TOKPED',
+        invoiceSheetName: 'Invoice Tokped',
+        ...tokpedMetrics
+      };
+
+      channelCounts = {
+        ALL: tiktokDataset.nomerPesananList.length + tokpedDataset.nomerPesananList.length,
+        TIKTOK: tiktokDataset.nomerPesananList.length,
+        TOKPED: tokpedDataset.nomerPesananList.length
+      };
+      if (activeChannelFilter === 'TIKTOK') {
+        channelDatasets = [tiktokDataset];
+      } else if (activeChannelFilter === 'TOKPED') {
+        channelDatasets = [tokpedDataset];
+      } else {
+        channelDatasets = [tiktokDataset, tokpedDataset];
+      }
+    }
+
+    const activeOrdersIter =
+      activeChannelFilter === 'TIKTOK'
+        ? baseOrdersIter.filter((o) => (o.subChannel || 'TIKTOK') === 'TIKTOK')
+        : activeChannelFilter === 'TOKPED'
+          ? baseOrdersIter.filter((o) => o.subChannel === 'TOKPED')
+          : baseOrdersIter;
+
+    const mainFilterFn =
+      activeChannelFilter === 'TIKTOK'
+        ? (o) => (o.subChannel || 'TIKTOK') === 'TIKTOK'
+        : activeChannelFilter === 'TOKPED'
+          ? (o) => o.subChannel === 'TOKPED'
+          : () => true;
+
+    const mainMetrics = buildSubsetMetrics(activeOrdersIter, mainFilterFn);
+    const {
+      toShipInWindow,
+      toShipOlderThanH2,
+      nomerPesananList,
+      ordersByType,
+      rtsSummary,
+      activeSummary,
+      brandSummaries,
+      tiktokDailyBlocks,
+      invoiceBlocks
+    } = mainMetrics;
 
     const warehouseNames = Array.from(
       new Set(
@@ -1823,37 +1961,11 @@
       )
     );
 
-    const tiktokSnapshot = getTiktokSnapshot(state.files, refDateKey);
-    const tiktokCutoffMs = tiktokSnapshot ? tiktokSnapshot.epochMs : nowWibMs;
-    const cutoffIso = tiktokSnapshot ? new Date(tiktokCutoffMs).toISOString() : '';
-    const windowOrdersForBacklog = activeOrdersIter.filter((ord) =>
-      state.includeOlderThanH2
-        ? ord.dateKey <= refDateKey
-        : checkDateSet.has(ord.dateKey)
-    );
-    const tiktokDailyBlocks = buildTiktokDailyBlocks(
-      windowOrdersForBacklog,
-      refDateKey,
-      tiktokCutoffMs,
-      nomerPesananList,
-      activeWarehouses
-    );
-
-    const invoiceBlocks = activeWarehouses.map((wh) => {
-      const whOrders = nomerPesananList.filter((o) => (o.warehouseRegion || 'JKT') === wh.key);
-      const rawNames = Array.from(
-        new Set(whOrders.map((o) => o.warehouseName).filter((name) => name && name !== '-'))
-      );
-      return {
-        key: wh.key,
-        label: wh.label,
-        rawNames,
-        orders: whOrders
-      };
-    });
-
     state.computed = {
       platform: activePage,
+      channelFilter: activeChannelFilter,
+      channelCounts,
+      channelDatasets,
       refDateKey,
       refDateFullId: formatDateFullId(refDateKey),
       refDateSlash: formatDateSlash(refDateKey),
@@ -1932,9 +2044,9 @@
     statusCell.alignment = { horizontal: 'center', vertical: 'middle' };
   }
 
-  function buildSheetNomerPesanan(wb, data) {
+  function buildSheetNomerPesanan(wb, data, opts = {}) {
     const cfg = getPageConfig(data.platform);
-    const ws = wb.addWorksheet('Nomer pesanan');
+    const ws = wb.addWorksheet(opts.sheetName || 'Nomer pesanan');
     ws.views = [{ state: 'frozen', ySplit: 2 }];
 
     function writeHeader(cell, text, color) {
@@ -1963,7 +2075,7 @@
     const rtsSd = rtsAll.byType['SAME DAY'];
     const rtsReg = rtsAll.byType.REGULER;
 
-    const masterTitle = `${cfg.masterChannelPrefix(data.activeBrandLabel)} (${rtsAll.total})`;
+    const masterTitle = `${opts.channelLabel || cfg.masterChannelPrefix(data.activeBrandLabel)} (${rtsAll.total})`;
     const instantTitle = `Instant (${rtsInst.total})`;
     const sameDayTitle = `Same Day (${rtsSd.total})`;
     const regulerTitle = `Reguler (${rtsReg.total})`;
@@ -2117,9 +2229,9 @@
     ];
   }
 
-  function buildSheetBacklogTiktok(wb, data) {
+  function buildSheetBacklogTiktok(wb, data, opts = {}) {
     const cfg = getPageConfig(data.platform);
-    const ws = wb.addWorksheet(cfg.backlogSheetName);
+    const ws = wb.addWorksheet(opts.sheetName || cfg.backlogSheetName);
     const types = ['INSTANT', 'SAME DAY', 'REGULER'];
     const typeFill = { INSTANT: 'FFD0E0E3', 'SAME DAY': 'FFFFF2CC', REGULER: 'FFEFEFEF' };
     const statusFill = { 'on process': 'FFFFF2CC', done: 'FFD9EAD3', dibatalkan: 'FFF4CCCC' };
@@ -2351,9 +2463,30 @@
   function buildSheetRekapBacklog(wb, data) {
     const cfg = getPageConfig(data.platform);
     const ws = wb.addWorksheet('Backlog');
-    const blocks = data.brandSummaries.length > 0
-      ? data.brandSummaries
-      : [{ brand: data.activeBrandLabel, ...data.activeSummary }];
+    const isTikTokSplit = data.platform === 'tiktok' && Array.isArray(data.channelDatasets) && data.channelDatasets.length > 0;
+    const blocks = isTikTokSplit
+      ? data.channelDatasets.flatMap((ch) => {
+          const chBrands = ch.brandSummaries && ch.brandSummaries.length > 0
+            ? ch.brandSummaries
+            : [{ brand: data.activeBrandLabel, ...ch.activeSummary }];
+          return chBrands.map((b) => ({
+            ...b,
+            channelLabel: ch.label,
+            blockTitle:
+              !b.brand || b.brand.toLowerCase() === DEFAULT_BRAND_NAME.toLowerCase()
+                ? ch.label
+                : `${ch.label} · ${b.brand}`,
+            whColHeader: (whLabel) => `${ch.label} ${whLabel}`
+          }));
+        })
+      : (data.brandSummaries.length > 0
+          ? data.brandSummaries
+          : [{ brand: data.activeBrandLabel, ...data.activeSummary }]
+        ).map((b) => ({
+          ...b,
+          blockTitle: b.brand,
+          whColHeader: (whLabel) => cfg.warehouseColLabel(b.brand, whLabel)
+        }));
     const warehouses = (data.activeWarehouses && data.activeWarehouses.length > 0)
       ? data.activeWarehouses
       : BASELINE_WAREHOUSE_KEYS.map((k) => KNOWN_WAREHOUSE_BY_KEY.get(k));
@@ -2384,7 +2517,7 @@
     let nextRow = 2;
 
     blocks.forEach((summary) => {
-      const brand = summary.brand;
+      const blockTitle = summary.blockTitle || summary.brand;
       const topRow = nextRow;
       const hdrRow = topRow + 1;
       const startR = topRow + 2;
@@ -2407,7 +2540,7 @@
         }
       };
 
-      styleMergedHeader(topRow, 2, topRow, whEndIdx, brand, 'FFFFF2CC');
+      styleMergedHeader(topRow, 2, topRow, whEndIdx, blockTitle, 'FFFFF2CC');
       styleMergedHeader(topRow, instIdx, topRow, regIdx, 'Rincian Tipe Pengiriman', 'FFD0E0E3');
       styleMergedHeader(topRow, rtsDoneIdx, topRow, rtsPendIdx, 'Status RTS', 'FFE2EFDA');
       styleMergedHeader(topRow, totalIdx, hdrRow, totalIdx, 'Grand Total', 'FFFFF2CC');
@@ -2417,7 +2550,7 @@
         { colIdx: 3, text: 'Keterangan', fill: 'FFD9EAD3' },
         ...warehouses.map((wh, i) => ({
           colIdx: whStartIdx + i,
-          text: cfg.warehouseColLabel(brand, wh.label),
+          text: summary.whColHeader ? summary.whColHeader(wh.label) : cfg.warehouseColLabel(summary.brand, wh.label),
           fill: 'FFD9EAD3'
         })),
         { colIdx: instIdx, text: 'Instant', fill: 'FFD0E0E3' },
@@ -2567,8 +2700,8 @@
     ];
   }
 
-  function buildSheetInvoice(wb, data) {
-    const ws = wb.addWorksheet('Invoice');
+  function buildSheetInvoice(wb, data, opts = {}) {
+    const ws = wb.addWorksheet(opts.sheetName || 'Invoice');
     const blocks = data.invoiceBlocks || [];
     const whBannerFill = {
       JKT: 'FFD0E0E3',
@@ -2759,12 +2892,42 @@
     wb.creator = 'Backlog Marketplace';
     wb.created = new Date(downloadNowMs);
 
-    if (mode === '2sheet') {
-      // Sheet 1: Nomer pesanan, Sheet 2: BACK LOG TIKTOK
+    const isTikTokSplit = exportData.platform === 'tiktok' && Array.isArray(exportData.channelDatasets) && exportData.channelDatasets.length > 0;
+    const makeChannelExportObj = (ch) => ({
+      ...exportData,
+      nomerPesananList: ch.nomerPesananList,
+      ordersByType: ch.ordersByType,
+      rtsSummary: ch.rtsSummary,
+      activeSummary: ch.activeSummary,
+      brandSummaries: ch.brandSummaries,
+      tiktokDailyBlocks: ch.tiktokDailyBlocks,
+      invoiceBlocks: ch.invoiceBlocks
+    });
+
+    if (isTikTokSplit) {
+      const channels = exportData.channelDatasets;
+      if (mode === '2sheet') {
+        channels.forEach((ch) => buildSheetNomerPesanan(wb, makeChannelExportObj(ch), { sheetName: ch.nomerSheetName, channelLabel: ch.label }));
+        channels.forEach((ch) => buildSheetBacklogTiktok(wb, makeChannelExportObj(ch), { sheetName: ch.backlogSheetName }));
+      } else if (mode === 'enesis_orig') {
+        buildSheetRekapBacklog(wb, exportData);
+        channels.forEach((ch) => buildSheetNomerPesanan(wb, makeChannelExportObj(ch), { sheetName: ch.nomerSheetName, channelLabel: ch.label }));
+      } else if (mode === '3sheet') {
+        channels.forEach((ch) => buildSheetNomerPesanan(wb, makeChannelExportObj(ch), { sheetName: ch.nomerSheetName, channelLabel: ch.label }));
+        channels.forEach((ch) => buildSheetBacklogTiktok(wb, makeChannelExportObj(ch), { sheetName: ch.backlogSheetName }));
+        buildSheetRekapBacklog(wb, exportData);
+      } else {
+        channels.forEach((ch) => buildSheetNomerPesanan(wb, makeChannelExportObj(ch), { sheetName: ch.nomerSheetName, channelLabel: ch.label }));
+        channels.forEach((ch) => buildSheetBacklogTiktok(wb, makeChannelExportObj(ch), { sheetName: ch.backlogSheetName }));
+        buildSheetRekapBacklog(wb, exportData);
+        channels.forEach((ch) => buildSheetInvoice(wb, makeChannelExportObj(ch), { sheetName: ch.invoiceSheetName }));
+      }
+    } else if (mode === '2sheet') {
+      // Sheet 1: Nomer pesanan, Sheet 2: BACK LOG SHOPEE/BLIBLI/LAZADA
       buildSheetNomerPesanan(wb, exportData);
       buildSheetBacklogTiktok(wb, exportData);
     } else if (mode === 'enesis_orig') {
-      // Format asli Backlog Enesis: Sheet 1 Backlog, Sheet 2 Nomer pesanan
+      // Format asli: Sheet 1 Backlog, Sheet 2 Nomer pesanan
       buildSheetRekapBacklog(wb, exportData);
       buildSheetNomerPesanan(wb, exportData);
     } else if (mode === '3sheet') {
@@ -2773,7 +2936,7 @@
       buildSheetBacklogTiktok(wb, exportData);
       buildSheetRekapBacklog(wb, exportData);
     } else {
-      // Default lengkap: 4 sheet (Nomer pesanan, BACK LOG TIKTOK/SHOPEE, Backlog, Invoice)
+      // Default lengkap: 4 sheet (Nomer pesanan, BACK LOG SHOPEE/BLIBLI/LAZADA, Backlog, Invoice)
       buildSheetNomerPesanan(wb, exportData);
       buildSheetBacklogTiktok(wb, exportData);
       buildSheetRekapBacklog(wb, exportData);
@@ -3194,6 +3357,27 @@
       btnDownloadLabel.textContent = getOutputExcelFilename();
     }
 
+    // Filter channel TikTok vs Tokped (khusus halaman TikTok & Tokopedia)
+    const chFilterGroup = document.getElementById('channelFilterGroup');
+    if (chFilterGroup) {
+      const showChFilter = data.platform === 'tiktok' && Boolean(data.channelCounts);
+      chFilterGroup.hidden = !showChFilter;
+      if (showChFilter) {
+        const setTxt = (id, val) => {
+          const el = document.getElementById(id);
+          if (el) el.textContent = String(val);
+        };
+        setTxt('chCountAll', data.channelCounts.ALL);
+        setTxt('chCountTiktok', data.channelCounts.TIKTOK);
+        setTxt('chCountTokped', data.channelCounts.TOKPED);
+        chFilterGroup.querySelectorAll('.channel-pill').forEach((pill) => {
+          const active = pill.getAttribute('data-channel') === (data.channelFilter || 'ALL');
+          pill.classList.toggle('active', active);
+          pill.setAttribute('aria-pressed', String(active));
+        });
+      }
+    }
+
     // Summary KPI Cards
     const sum = data.activeSummary;
     const warehouses = data.activeWarehouses || [];
@@ -3204,6 +3388,9 @@
       `Backlog H-${BACKLOG_DAYS_BACK}..H-1: ${sum.backlogTotals.total}`,
       `${data.isRefToday ? 'Hari Ini' : 'Hari Acuan'}: ${sum.currentDayRow.total}`
     ];
+    if (data.platform === 'tiktok' && data.channelCounts && data.channelFilter === 'ALL') {
+      dateParts.push(`TikTok: ${data.channelCounts.TIKTOK} · Tokped: ${data.channelCounts.TOKPED}`);
+    }
     if (state.includeOlderThanH2 && data.toShipOlderThanH2.length > 0) {
       dateParts.push(`<${formatDateShortId(data.checkDates[0])}: ${data.toShipOlderThanH2.length}`);
     }
@@ -3289,8 +3476,14 @@
       : '<span class="rts-badge rts-pending">Belum RTS</span>';
   }
 
+  function renderChannelBadge(ord) {
+    const isTokped = ord?.subChannel === 'TOKPED';
+    return `<span class="ch-badge ${isTokped ? 'ch-tokped' : 'ch-tiktok'}">${isTokped ? 'Tokped' : 'TikTok'}</span>`;
+  }
+
   function renderTabNomerPesanan(container, data) {
     const cfg = getPageConfig(data.platform);
+    const isTikTokPage = data.platform === 'tiktok';
     const q = state.searchQuery.trim().toLowerCase();
     const matchOrder = (o) =>
       !q ||
@@ -3299,6 +3492,7 @@
       o.warehouseName.toLowerCase().includes(q) ||
       o.warehouseRegion.toLowerCase().includes(q) ||
       (o.warehouseLabel || '').toLowerCase().includes(q) ||
+      (o.subChannelLabel || '').toLowerCase().includes(q) ||
       o.deliveryCategory.toLowerCase().includes(q) ||
       (o.isRtsReady ? 'sudah rts' : 'belum rts').includes(q) ||
       (o.rtsDisplayLabel || '').toLowerCase().includes(q) ||
@@ -3309,15 +3503,21 @@
     const filteredSameDay = data.ordersByType['SAME DAY'].filter(matchOrder);
     const filteredReguler = data.ordersByType.REGULER.filter(matchOrder);
 
+    const mainColSpan = isTikTokPage ? 9 : 8;
+    const mainTitleLabel = isTikTokPage
+      ? (data.channelFilter === 'TIKTOK' ? 'TikTok' : data.channelFilter === 'TOKPED' ? 'Tokped' : 'TikTok & Tokped')
+      : cfg.masterChannelPrefix(data.activeBrandLabel);
+
     const mainRowsHtml =
       filteredMain.length === 0
-        ? `<tr><td colspan="8" class="empty-cell">Tidak ada pesanan "${escapeHtml(cfg.openStatusLabel)}" pada rentang tanggal ini.</td></tr>`
+        ? `<tr><td colspan="${mainColSpan}" class="empty-cell">Tidak ada pesanan "${escapeHtml(cfg.openStatusLabel)}" pada rentang tanggal ini.</td></tr>`
         : filteredMain
             .map(
               (o, i) => `
           <tr>
             <td class="col-num">${i + 1}</td>
             <td class="mono">${escapeHtml(o.orderId)}</td>
+            ${isTikTokPage ? `<td class="text-center">${renderChannelBadge(o)}</td>` : ''}
             <td class="mono">${escapeHtml(o.trackingId || '-')}</td>
             <td><span class="wh-badge ${whBadgeClass(o.warehouseRegion)}">${escapeHtml(o.warehouseName)}</span></td>
             <td class="text-center">${renderTypeBadge(o.deliveryCategory)}</td>
@@ -3430,7 +3630,7 @@
       <div class="split-sheet-grid">
         <div class="sheet-box">
           <div class="sheet-box-title green-hdr">
-            <span>${escapeHtml(cfg.masterChannelPrefix(data.activeBrandLabel))} (${filteredMain.length})</span>
+            <span>${escapeHtml(mainTitleLabel)} (${filteredMain.length})</span>
             <small>Sudah RTS: ${rts.rtsDone} | Belum RTS: ${rts.rtsPending}</small>
           </div>
           <div class="table-scroll">
@@ -3439,6 +3639,7 @@
                 <tr class="hdr-green">
                   <th style="width:42px">#</th>
                   <th>Invoice</th>
+                  ${isTikTokPage ? '<th class="text-center">Channel</th>' : ''}
                   <th>Resi</th>
                   <th>Warehouse</th>
                   <th>Tipe</th>
@@ -3478,98 +3679,165 @@
 
   function renderTabBacklogTiktok(container, data) {
     const cfg = getPageConfig(data.platform);
-    const block = data.tiktokDailyBlocks[0];
-    const openOrders = data.nomerPesananList || [];
     const types = ['INSTANT', 'SAME DAY', 'REGULER'];
     const typeHeadingClass = { INSTANT: 'hdr-cyan', 'SAME DAY': 'hdr-yellow', REGULER: 'hdr-gray' };
-    const slotHeaders = block.slots
-      .map((slot) => `<th class="text-center hdr-gray">${escapeHtml(slot.label)}</th>`)
-      .join('') + '<th class="text-center hdr-yellow">Saat Ekspor</th>';
-    const countCells = (type) => block.slots.map((slot, index) => {
-      const count = slot.available ? block.counts[type][index] : null;
-      return `<td class="text-center ${slot.available ? '' : 'cell-future'}">${count ?? ''}</td>`;
-    }).join('') + `<td class="text-center font-bold">${block.openCounts[type] || 0}</td>`;
-
-    const totalSlotCells = block.slots.map((slot, index) => {
-      const sumVal = slot.available ? block.slotTotals[index] : null;
-      return `<td class="text-center font-bold ${slot.available ? '' : 'cell-future'}">${sumVal ?? ''}</td>`;
-    }).join('') + `<td class="text-center font-bold cell-grand-total">${openOrders.length}</td>`;
-
-    const topBodyRows = types
-      .map((type) => `<tr><td class="font-bold">${type}</td>${countCells(type)}</tr>`)
-      .join('');
-
     const statusClassMap = {
       'on process': 'status-onprocess',
       done: 'status-done',
       dibatalkan: 'hdr-yellow'
     };
 
-    const invoiceSections = types.slice(0, 2).map((type) => {
-      const trackers = block.invoiceTrackerRows.filter((tracker) => tracker.deliveryCategory === type);
-      const rows = trackers.map((tracker) => {
-        const statusCells = block.slots.map((slot, index) => {
-          const status = slot.available ? tracker.statuses[index] : null;
-          const statusClass = statusClassMap[status] || 'text-muted';
-          return `<td class="text-center ${statusClass}">${escapeHtml(status ?? '')}</td>`;
+    const isTikTokSplit = data.platform === 'tiktok' && Array.isArray(data.channelDatasets) && data.channelDatasets.length > 0;
+    const channelSections = isTikTokSplit
+      ? data.channelDatasets.map((ch) => ({
+          sheetLabel: ch.backlogSheetName,
+          block: ch.tiktokDailyBlocks[0],
+          openOrders: ch.nomerPesananList || []
+        }))
+      : [{
+          sheetLabel: cfg.backlogSheetName,
+          block: data.tiktokDailyBlocks[0],
+          openOrders: data.nomerPesananList || []
+        }];
+
+    function renderSingleBacklogSection({ sheetLabel, block, openOrders }, idx) {
+      const slotHeaders = block.slots
+        .map((slot) => `<th class="text-center hdr-gray">${escapeHtml(slot.label)}</th>`)
+        .join('') + '<th class="text-center hdr-yellow">Saat Ekspor</th>';
+      const countCells = (type) => block.slots.map((slot, index) => {
+        const count = slot.available ? block.counts[type][index] : null;
+        return `<td class="text-center ${slot.available ? '' : 'cell-future'}">${count ?? ''}</td>`;
+      }).join('') + `<td class="text-center font-bold">${block.openCounts[type] || 0}</td>`;
+
+      const totalSlotCells = block.slots.map((slot, index) => {
+        const sumVal = slot.available ? block.slotTotals[index] : null;
+        return `<td class="text-center font-bold ${slot.available ? '' : 'cell-future'}">${sumVal ?? ''}</td>`;
+      }).join('') + `<td class="text-center font-bold cell-grand-total">${openOrders.length}</td>`;
+
+      const topBodyRows = types
+        .map((type) => `<tr><td class="font-bold">${type}</td>${countCells(type)}</tr>`)
+        .join('');
+
+      const invoiceSections = types.slice(0, 2).map((type) => {
+        const trackers = block.invoiceTrackerRows.filter((tracker) => tracker.deliveryCategory === type);
+        const rows = trackers.map((tracker) => {
+          const statusCells = block.slots.map((slot, index) => {
+            const status = slot.available ? tracker.statuses[index] : null;
+            const statusClass = statusClassMap[status] || 'text-muted';
+            return `<td class="text-center ${statusClass}">${escapeHtml(status ?? '')}</td>`;
+          }).join('');
+          const curStatus = tracker.currentStatus || '-';
+          const curClass = statusClassMap[curStatus] || 'text-muted';
+          return `
+            <tr>
+              <td class="mono" title="Dibuat ${escapeHtml(tracker.createdDisplay)} · Dikirim ${escapeHtml(tracker.shippedDisplay)}">
+                ${escapeHtml(tracker.orderId)}
+              </td>
+              ${statusCells}
+              <td class="text-center ${curClass}">${escapeHtml(curStatus)}</td>
+            </tr>`;
         }).join('');
-        const curStatus = tracker.currentStatus || '-';
-        const curClass = statusClassMap[curStatus] || 'text-muted';
         return `
-          <tr>
-            <td class="mono" title="Dibuat ${escapeHtml(tracker.createdDisplay)} · Dikirim ${escapeHtml(tracker.shippedDisplay)}">
-              ${escapeHtml(tracker.orderId)}
-            </td>
-            ${statusCells}
-            <td class="text-center ${curClass}">${escapeHtml(curStatus)}</td>
-          </tr>`;
+          <div class="sheet-box">
+            <div class="sheet-box-title ${typeHeadingClass[type]}">
+              <span>${type} (${trackers.length})</span>
+              <small>${escapeHtml(block.dateShort)}</small>
+            </div>
+            <div class="table-scroll">
+              <table class="excel-table compact">
+                <thead>
+                  <tr>
+                    <th class="hdr-gray">Invoice</th>
+                    ${slotHeaders}
+                  </tr>
+                </thead>
+                <tbody>${rows || `<tr><td colspan="${block.slots.length + 2}" class="empty-cell">Tidak ada invoice yang tercatat.</td></tr>`}</tbody>
+              </table>
+            </div>
+          </div>`;
       }).join('');
+
+      const pendingGroups = types.map((type) => {
+        const rows = openOrders
+          .filter((order) => order.deliveryCategory === type)
+          .map((order) => `
+            <tr>
+              <td class="mono text-center">${escapeHtml(order.dateSlash)}</td>
+              <td class="mono">${escapeHtml(order.orderId)}</td>
+              <td><span class="wh-badge ${whBadgeClass(order.warehouseRegion)}">${escapeHtml(order.warehouseName)}</span></td>
+              <td class="text-center">${renderTypeBadge(order.deliveryCategory)}</td>
+              <td class="mono text-center">${escapeHtml(order.rtsDisplayLabel || order.rtsTs?.dateTimeDisplay || 'Belum RTS')}</td>
+              <td class="text-center">${renderRtsStatusBadge(order)}</td>
+              <td>${escapeHtml(order.orderStatus)}</td>
+              <td>${escapeHtml(order.orderSubstatus || '-')}</td>
+            </tr>`)
+          .join('');
+        return `
+          <tbody>
+            <tr><th scope="rowgroup" colspan="8" class="${typeHeadingClass[type]}">${type}</th></tr>
+            ${rows || '<tr><td colspan="8" class="empty-cell">Belum ada pesanan terbuka yang tercatat.</td></tr>'}
+          </tbody>`;
+      }).join('');
+
+      const sectionHead = isTikTokSplit && idx > 0
+        ? `<div class="panel-toolbar channel-backlog-divider"><div class="toolbar-left"><span class="sheet-tag">Sheet 2 · ${escapeHtml(sheetLabel)}</span></div></div>`
+        : '';
+
       return `
-        <div class="sheet-box">
-          <div class="sheet-box-title ${typeHeadingClass[type]}">
-            <span>${type} (${trackers.length})</span>
-            <small>${escapeHtml(block.dateShort)}</small>
-          </div>
+        ${sectionHead}
+        <div class="sheet-box" style="margin-bottom: 18px;">
           <div class="table-scroll">
-            <table class="excel-table compact">
+            <table class="excel-table">
               <thead>
                 <tr>
-                  <th class="hdr-gray">Invoice</th>
-                  ${slotHeaders}
+                  <th rowspan="2" class="hdr-green" style="min-width:165px">TYPE PENGIRIMAN</th>
+                  <th colspan="${block.slots.length + 1}" class="text-center hdr-green">${escapeHtml(block.dateLabel)}</th>
+                </tr>
+                <tr>${slotHeaders}</tr>
+              </thead>
+              <tbody>
+                ${topBodyRows}
+                <tr class="sum-row">
+                  <th scope="row">Total</th>
+                  ${totalSlotCells}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="split-sheet-grid" style="margin-bottom: 18px;">
+          ${invoiceSections}
+        </div>
+
+        <div class="sheet-box">
+          <div class="sheet-box-title green-hdr">
+            <span>Detail Pesanan Terbuka — ${escapeHtml(sheetLabel)} (${openOrders.length})</span>
+          </div>
+          <div class="table-scroll">
+            <table class="excel-table">
+              <thead>
+                <tr class="hdr-gray">
+                  <th class="text-center">Tanggal</th>
+                  <th>Invoice</th>
+                  <th>Gudang</th>
+                  <th class="text-center">Tipe</th>
+                  <th class="text-center">${escapeHtml(cfg.rtsColumnLabel)}</th>
+                  <th class="text-center">Status RTS</th>
+                  <th>Status</th>
+                  <th>Substatus</th>
                 </tr>
               </thead>
-              <tbody>${rows || `<tr><td colspan="${block.slots.length + 2}" class="empty-cell">Tidak ada invoice yang tercatat.</td></tr>`}</tbody>
+              ${pendingGroups}
             </table>
           </div>
         </div>`;
-    }).join('');
-
-    const pendingGroups = types.map((type) => {
-      const rows = openOrders
-        .filter((order) => order.deliveryCategory === type)
-        .map((order) => `
-          <tr>
-            <td class="mono text-center">${escapeHtml(order.dateSlash)}</td>
-            <td class="mono">${escapeHtml(order.orderId)}</td>
-            <td><span class="wh-badge ${whBadgeClass(order.warehouseRegion)}">${escapeHtml(order.warehouseName)}</span></td>
-            <td class="text-center">${renderTypeBadge(order.deliveryCategory)}</td>
-            <td class="mono text-center">${escapeHtml(order.rtsDisplayLabel || order.rtsTs?.dateTimeDisplay || 'Belum RTS')}</td>
-            <td class="text-center">${renderRtsStatusBadge(order)}</td>
-            <td>${escapeHtml(order.orderStatus)}</td>
-            <td>${escapeHtml(order.orderSubstatus || '-')}</td>
-          </tr>`)
-        .join('');
-      return `
-        <tbody>
-          <tr><th scope="rowgroup" colspan="8" class="${typeHeadingClass[type]}">${type}</th></tr>
-          ${rows || '<tr><td colspan="8" class="empty-cell">Belum ada pesanan terbuka yang tercatat.</td></tr>'}
-        </tbody>`;
-    }).join('');
+    }
 
     container.innerHTML = `
       <div class="panel-toolbar">
         <div class="toolbar-left">
-          <span class="sheet-tag">Sheet 2 · ${escapeHtml(cfg.backlogSheetName)}</span>
+          <span class="sheet-tag">Sheet 2 · ${escapeHtml(channelSections[0].sheetLabel)}</span>
         </div>
         <div class="toolbar-right">
           <label class="checkbox-inline" title="Ikut tampilkan pesanan Instant dan Same Day yang selesai di antara dua jam pengecekan">
@@ -3580,53 +3848,7 @@
         </div>
       </div>
 
-      <div class="sheet-box" style="margin-bottom: 18px;">
-        <div class="table-scroll">
-          <table class="excel-table">
-            <thead>
-              <tr>
-                <th rowspan="2" class="hdr-green" style="min-width:165px">TYPE PENGIRIMAN</th>
-                <th colspan="${block.slots.length + 1}" class="text-center hdr-green">${escapeHtml(block.dateLabel)}</th>
-              </tr>
-              <tr>${slotHeaders}</tr>
-            </thead>
-            <tbody>
-              ${topBodyRows}
-              <tr class="sum-row">
-                <th scope="row">Total</th>
-                ${totalSlotCells}
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="split-sheet-grid" style="margin-bottom: 18px;">
-        ${invoiceSections}
-      </div>
-
-      <div class="sheet-box">
-        <div class="sheet-box-title green-hdr">
-          <span>Detail Pesanan Terbuka (${openOrders.length})</span>
-        </div>
-        <div class="table-scroll">
-          <table class="excel-table">
-            <thead>
-              <tr class="hdr-gray">
-                <th class="text-center">Tanggal</th>
-                <th>Invoice</th>
-                <th>Gudang</th>
-                <th class="text-center">Tipe</th>
-                <th class="text-center">${escapeHtml(cfg.rtsColumnLabel)}</th>
-                <th class="text-center">Status RTS</th>
-                <th>Status</th>
-                <th>Substatus</th>
-              </tr>
-            </thead>
-            ${pendingGroups}
-          </table>
-        </div>
-      </div>
+      ${channelSections.map((sec, idx) => renderSingleBacklogSection(sec, idx)).join('')}
     `;
 
     container.querySelector('#chkInterSlotDone').addEventListener('change', (e) => {
@@ -3639,21 +3861,41 @@
 
   function renderTabRekapBacklog(container, data) {
     const cfg = getPageConfig(data.platform);
-    const blocks = data.brandSummaries.length > 0
-      ? data.brandSummaries
-      : [{ brand: data.activeBrandLabel, ...data.activeSummary }];
+    const isTikTokSplit = data.platform === 'tiktok' && Array.isArray(data.channelDatasets) && data.channelDatasets.length > 0;
+    const blocks = isTikTokSplit
+      ? data.channelDatasets.flatMap((ch) => {
+          const chBrands = ch.brandSummaries && ch.brandSummaries.length > 0
+            ? ch.brandSummaries
+            : [{ brand: data.activeBrandLabel, ...ch.activeSummary }];
+          return chBrands.map((b) => ({
+            ...b,
+            blockTitle:
+              !b.brand || b.brand.toLowerCase() === DEFAULT_BRAND_NAME.toLowerCase()
+                ? ch.label
+                : `${ch.label} · ${b.brand}`,
+            whColHeader: (whLabel) => `${ch.label} ${whLabel}`
+          }));
+        })
+      : (data.brandSummaries.length > 0
+          ? data.brandSummaries
+          : [{ brand: data.activeBrandLabel, ...data.activeSummary }]
+        ).map((b) => ({
+          ...b,
+          blockTitle: b.brand,
+          whColHeader: (whLabel) => cfg.warehouseColLabel(b.brand, whLabel)
+        }));
     const warehouses = (data.activeWarehouses && data.activeWarehouses.length > 0)
       ? data.activeWarehouses
       : BASELINE_WAREHOUSE_KEYS.map((k) => KNOWN_WAREHOUSE_BY_KEY.get(k));
 
     const blocksHtml = blocks
       .map((summary) => {
-        const brand = summary.brand;
+        const blockTitle = summary.blockTitle || summary.brand;
         const bl = summary.backlogTotals;
         const cur = summary.currentDayRow;
         const tot = summary.totals;
         const whHeadersHtml = warehouses
-          .map((wh) => `<th class="hdr-green text-center wh-col-hdr">${escapeHtml(cfg.warehouseColLabel(brand, wh.label))}</th>`)
+          .map((wh) => `<th class="hdr-green text-center wh-col-hdr">${escapeHtml(summary.whColHeader(wh.label))}</th>`)
           .join('');
         const renderWhCells = (whMap, { dashZero = false, bold = false } = {}) =>
           warehouses
@@ -3682,14 +3924,14 @@
         return `
       <div class="sheet-box">
         <div class="sheet-box-title yellow-hdr">
-          <span>${escapeHtml(brand)}</span>
+          <span>${escapeHtml(blockTitle)}</span>
           <small>H-${BACKLOG_DAYS_BACK} s/d ${data.isRefToday ? 'Hari Ini' : 'Tanggal Acuan'}</small>
         </div>
         <div class="table-scroll">
           <table class="excel-table">
             <thead>
               <tr>
-                <th colspan="${2 + warehouses.length}" class="hdr-yellow text-center">${escapeHtml(brand)}</th>
+                <th colspan="${2 + warehouses.length}" class="hdr-yellow text-center">${escapeHtml(blockTitle)}</th>
                 <th colspan="3" class="hdr-cyan text-center">Rincian Tipe Pengiriman</th>
                 <th colspan="2" class="hdr-green text-center">Status RTS</th>
                 <th rowspan="2" class="hdr-yellow text-center">Grand Total</th>
@@ -3768,6 +4010,7 @@
   }
 
   function renderTabInvoice(container, data) {
+    const isTikTokPage = data.platform === 'tiktok';
     const allBlocks = data.invoiceBlocks || [];
     const q = (state.invoiceSearchQuery || '').trim().toLowerCase();
     const whFilter = state.invoiceWhFilter || 'ALL';
@@ -3785,6 +4028,7 @@
       o.trackingId.toLowerCase().includes(q) ||
       o.warehouseName.toLowerCase().includes(q) ||
       (o.warehouseLabel || '').toLowerCase().includes(q) ||
+      (o.subChannelLabel || '').toLowerCase().includes(q) ||
       o.dateSlash.includes(q) ||
       o.deliveryCategory.toLowerCase().includes(q);
 
@@ -3797,6 +4041,7 @@
       )
     ].join('');
 
+    const invColSpan = isTikTokPage ? 9 : 8;
     const blocksHtml = visibleBlocks
       .map((blk) => {
         const filtered = blk.orders.filter(matchOrder);
@@ -3804,12 +4049,13 @@
         const suffix = blk.rawNames.length > 0 ? ` · ${blk.rawNames.join(' / ')}` : '';
         const rowsHtml =
           filtered.length === 0
-            ? `<tr><td colspan="8" class="empty-cell">Tidak ada invoice untuk gudang ${escapeHtml(blk.label)}.</td></tr>`
+            ? `<tr><td colspan="${invColSpan}" class="empty-cell">Tidak ada invoice untuk gudang ${escapeHtml(blk.label)}.</td></tr>`
             : filtered
                 .map(
                   (o, i) => `
               <tr>
                 <td class="col-num">${i + 1}</td>
+                ${isTikTokPage ? `<td class="text-center">${renderChannelBadge(o)}</td>` : ''}
                 <td><span class="wh-badge ${whBadgeClass(o.warehouseRegion)}">${escapeHtml(o.warehouseName)}</span></td>
                 <td class="mono text-center">${escapeHtml(o.dateSlash)}</td>
                 <td class="mono">${escapeHtml(o.orderId)}</td>
@@ -3832,6 +4078,7 @@
             <thead>
               <tr class="hdr-gray">
                 <th style="width:42px" class="text-center">No</th>
+                ${isTikTokPage ? '<th class="text-center">Channel</th>' : ''}
                 <th>Gudang</th>
                 <th class="text-center">Tanggal</th>
                 <th>No. Invoice</th>
@@ -4051,6 +4298,16 @@
 
     btnDownloadExcel.addEventListener('click', () => {
       downloadExcelOutput();
+    });
+
+    document.querySelectorAll('.channel-pill').forEach((pill) => {
+      pill.addEventListener('click', () => {
+        const nextCh = pill.getAttribute('data-channel');
+        if (nextCh && nextCh !== state.channelFilter) {
+          state.channelFilter = nextCh;
+          refreshAll();
+        }
+      });
     });
 
     document.querySelectorAll('.tab-btn').forEach((btn) => {

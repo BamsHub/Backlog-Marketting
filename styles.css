@@ -1090,6 +1090,90 @@ code {
 .toast.show { visibility: visible; opacity: 1; transform: none; }
 .toast.error { background: var(--error); }
 
+.channel-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--quiet);
+}
+
+.channel-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.channel-pill:hover {
+  color: var(--ink);
+  background: #e9efe9;
+}
+
+.channel-pill.active {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+}
+
+.channel-pill span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #dce7df;
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.channel-pill.active span {
+  background: #ffffff2e;
+  color: #fff;
+}
+
+.ch-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ch-tiktok {
+  background: #e8eef4;
+  color: #20374c;
+  border: 1px solid #cbd7e3;
+}
+
+.ch-tokped {
+  background: #e3f2e6;
+  color: #1f5c35;
+  border: 1px solid #bfe0c6;
+}
+
+.channel-backlog-divider {
+  margin-top: 26px;
+  padding-top: 22px;
+  border-top: 2px dashed var(--line);
+}
+
 @media (max-width: 1080px) {
   .split-sheet-grid, .po-top-grid { grid-template-columns: minmax(0, 1fr); }
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
